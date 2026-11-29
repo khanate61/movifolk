@@ -66,8 +66,69 @@ export default function ProfilePage() {
         ]);
 
       setUsername(profileData?.username || user.email?.split("@")[0] || "kullanici");
-      if (watchlistData) setWatchlist(watchlistData);
-      if (commentsData) setComments(commentsData);
+
+      const loadedWatchlist = watchlistData || [];
+      let loadedComments = commentsData || [];
+
+      const missingIds = Array.from(
+        new Set(
+          loadedComments
+            .filter((c) => !c.movie_title)
+            .map((c) => c.movie_id)
+        )
+      );
+
+      if (missingIds.length > 0) {
+        const resolvedTitles: Record<number, string> = {};
+
+        for (const id of missingIds) {
+          const fromWatchlist = loadedWatchlist.find(
+            (w) => w.movie_id === id
+          )?.movie_title;
+          if (fromWatchlist) {
+            resolvedTitles[id] = fromWatchlist;
+          }
+        }
+
+        const stillMissing = missingIds.filter((id) => !resolvedTitles[id]);
+        if (stillMissing.length > 0) {
+          try {
+            const res = await fetch(
+              `/api/movies/titles?ids=${stillMissing.join(",")}`
+            );
+            if (res.ok) {
+              const json = await res.json();
+              if (json?.titles) {
+                Object.assign(resolvedTitles, json.titles);
+              }
+            }
+          } catch {
+            // Hata durumunda yedek başlık gösterilir
+          }
+        }
+
+        if (Object.keys(resolvedTitles).length > 0) {
+          loadedComments = loadedComments.map((c) =>
+            !c.movie_title && resolvedTitles[c.movie_id]
+              ? { ...c, movie_title: resolvedTitles[c.movie_id] }
+              : c
+          );
+
+          Promise.all(
+            Object.entries(resolvedTitles).map(([mId, title]) =>
+              supabase
+                .from("comments")
+                .update({ movie_title: title })
+                .eq("user_id", user.id)
+                .eq("movie_id", Number(mId))
+                .is("movie_title", null)
+            )
+          ).catch(() => {});
+        }
+      }
+
+      setWatchlist(loadedWatchlist);
+      setComments(loadedComments);
       setLoading(false);
     }
 
@@ -86,10 +147,6 @@ export default function ProfilePage() {
     if (!error) {
       setComments((prev) => prev.filter((item) => item.id !== id));
     }
-  };
-
-  const getMovieTitleFromWatchlist = (movieId: number) => {
-    return watchlist.find((w) => w.movie_id === movieId)?.movie_title;
   };
 
   if (loading) {
@@ -219,51 +276,44 @@ export default function ProfilePage() {
             </div>
           ) : (
             <div className="space-y-4">
-              {comments.map((comment) => {
-                const displayTitle =
-                  comment.movie_title ||
-                  getMovieTitleFromWatchlist(comment.movie_id) ||
-                  `Film #${comment.movie_id}`;
-
-                return (
-                  <div
-                    key={comment.id}
-                    className="bg-zinc-900/70 p-5 rounded-xl border border-zinc-800"
-                  >
-                    <div className="flex items-center justify-between gap-4 mb-3">
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <Link
-                          href={`/movie/${comment.movie_id}`}
-                          className="text-sm font-semibold text-amber-400 hover:underline"
-                        >
-                          {displayTitle} →
-                        </Link>
-                        {comment.rating && (
-                          <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-                            ★ {comment.rating}/10
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-xs text-zinc-500">
-                          {new Date(comment.created_at).toLocaleDateString("tr-TR")}
+              {comments.map((comment) => (
+                <div
+                  key={comment.id}
+                  className="bg-zinc-900/70 p-5 rounded-xl border border-zinc-800"
+                >
+                  <div className="flex items-center justify-between gap-4 mb-3">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <Link
+                        href={`/movie/${comment.movie_id}`}
+                        className="text-sm font-semibold text-amber-400 hover:underline"
+                      >
+                        {comment.movie_title || `Film #${comment.movie_id}`} →
+                      </Link>
+                      {comment.rating && (
+                        <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
+                          ★ {comment.rating}/10
                         </span>
-                        <button
-                          onClick={() => handleDeleteComment(comment.id)}
-                          className="text-xs text-red-400 hover:underline cursor-pointer"
-                        >
-                          Sil
-                        </button>
-                      </div>
+                      )}
                     </div>
 
-                    <p className="text-zinc-300 text-sm leading-relaxed whitespace-pre-line">
-                      {comment.content}
-                    </p>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-xs text-zinc-500">
+                        {new Date(comment.created_at).toLocaleDateString("tr-TR")}
+                      </span>
+                      <button
+                        onClick={() => handleDeleteComment(comment.id)}
+                        className="text-xs text-red-400 hover:underline cursor-pointer"
+                      >
+                        Sil
+                      </button>
+                    </div>
                   </div>
-                );
-              })}
+
+                  <p className="text-zinc-300 text-sm leading-relaxed whitespace-pre-line">
+                    {comment.content}
+                  </p>
+                </div>
+              ))}
             </div>
           )}
         </>

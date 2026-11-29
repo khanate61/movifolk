@@ -27,6 +27,7 @@ export default function Navbar() {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    router.push("/");
     router.refresh();
   };
 
@@ -47,7 +48,13 @@ export default function Navbar() {
         <div className="flex items-center gap-4">
           {user ? (
             <>
-              <span className="text-sm text-zinc-300 hidden sm:inline">
+              <Link
+                href="/watchlist"
+                className="text-sm font-medium text-amber-400 hover:text-amber-300 transition"
+              >
+                İzleme Listem
+              </Link>
+              <span className="text-sm text-zinc-400 hidden sm:inline">
                 @{user.email?.split("@")[0]}
               </span>
               <button

@@ -13,7 +13,15 @@ interface CommentItem {
   profiles: { username: string | null } | { username: string | null }[] | null;
 }
 
-export default function MovieComments({ movieId }: { movieId: number }) {
+interface MovieCommentsProps {
+  movieId: number;
+  movieTitle: string;
+}
+
+export default function MovieComments({
+  movieId,
+  movieTitle,
+}: MovieCommentsProps) {
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [content, setContent] = useState("");
   const [rating, setRating] = useState<number>(8);
@@ -54,6 +62,7 @@ export default function MovieComments({ movieId }: { movieId: number }) {
     const { error } = await supabase.from("comments").insert({
       user_id: userId,
       movie_id: movieId,
+      movie_title: movieTitle,
       content: content.trim(),
       rating,
     });
@@ -85,11 +94,38 @@ export default function MovieComments({ movieId }: { movieId: number }) {
     return profiles.username || "kullanici";
   };
 
+  const ratedComments = comments.filter((c) => typeof c.rating === "number");
+  const averageRating =
+    ratedComments.length > 0
+      ? (
+          ratedComments.reduce((sum, c) => sum + (c.rating || 0), 0) /
+          ratedComments.length
+        ).toFixed(1)
+      : null;
+
   return (
     <div className="mt-16 border-t border-neutral-800 pt-10 max-w-4xl mx-auto">
-      <h2 className="text-2xl font-bold mb-6 text-neutral-200">
-        Yorumlar ({comments.length})
-      </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <h2 className="text-2xl font-bold text-neutral-200">
+          Yorumlar ({comments.length})
+        </h2>
+
+        <div className="flex items-center gap-2.5 bg-zinc-900 border border-zinc-800 px-4 py-2 rounded-xl self-start sm:self-auto">
+          <span className="text-xs font-medium text-zinc-400">
+            Movifolk Puanı:
+          </span>
+          {averageRating ? (
+            <span className="text-sm font-bold text-amber-400">
+              ★ {averageRating}/10{" "}
+              <span className="text-xs font-normal text-zinc-500">
+                ({ratedComments.length} oy)
+              </span>
+            </span>
+          ) : (
+            <span className="text-xs text-zinc-500">Henüz puanlanmadı</span>
+          )}
+        </div>
+      </div>
 
       {userId ? (
         <form

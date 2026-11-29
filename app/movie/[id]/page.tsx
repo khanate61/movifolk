@@ -121,7 +121,7 @@ export default async function MoviePage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
-      <MovieComments movieId={movie.id} />
+      <MovieComments movieId={movie.id} movieTitle={movie.title} />
     </main>
   );
 }

@@ -16,6 +16,7 @@ interface WatchlistItem {
 interface UserCommentItem {
   id: string;
   movie_id: number;
+  movie_title: string | null;
   content: string;
   rating: number | null;
   created_at: string;
@@ -59,7 +60,7 @@ export default function ProfilePage() {
             .order("created_at", { ascending: false }),
           supabase
             .from("comments")
-            .select("id, movie_id, content, rating, created_at")
+            .select("id, movie_id, movie_title, content, rating, created_at")
             .eq("user_id", user.id)
             .order("created_at", { ascending: false }),
         ]);
@@ -219,7 +220,11 @@ export default function ProfilePage() {
           ) : (
             <div className="space-y-4">
               {comments.map((comment) => {
-                const matchedTitle = getMovieTitleFromWatchlist(comment.movie_id);
+                const displayTitle =
+                  comment.movie_title ||
+                  getMovieTitleFromWatchlist(comment.movie_id) ||
+                  `Film #${comment.movie_id}`;
+
                 return (
                   <div
                     key={comment.id}
@@ -231,7 +236,7 @@ export default function ProfilePage() {
                           href={`/movie/${comment.movie_id}`}
                           className="text-sm font-semibold text-amber-400 hover:underline"
                         >
-                          {matchedTitle || `Film #${comment.movie_id}`} →
+                          {displayTitle} →
                         </Link>
                         {comment.rating && (
                           <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">

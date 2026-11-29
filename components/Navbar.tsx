@@ -45,18 +45,18 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           {user ? (
             <>
               <Link
-                href="/watchlist"
-                className="text-sm font-medium text-amber-400 hover:text-amber-300 transition"
+                href="/profile"
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 transition"
               >
-                İzleme Listem
+                <span>@{user.email?.split("@")[0]}</span>
+                <span className="text-zinc-500 text-xs hidden sm:inline">
+                  • Profilim
+                </span>
               </Link>
-              <span className="text-sm text-zinc-400 hidden sm:inline">
-                @{user.email?.split("@")[0]}
-              </span>
               <button
                 onClick={handleLogout}
                 className="px-4 py-1.5 rounded-lg text-sm font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition cursor-pointer"

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -352,10 +352,7 @@ export default function PublicUserProfilePage() {
   const ratedComments = reviews.filter((c) => typeof c.rating === "number");
   const averageGivenRating =
     ratedComments.length > 0
-      ? (
-          ratedComments.reduce((sum, c) => sum + (c.rating || 0), 0) /
-          ratedComments.length
-        ).toFixed(1)
+      ? (ratedComments.reduce((sum, c) => sum + Math.max(0.5, Math.min(5, (c.rating || 0) / 2)), 0) / ratedComments.length).toFixed(1)
       : null;
 
   return (
@@ -652,3 +649,5 @@ export default function PublicUserProfilePage() {
     </main>
   );
 }
+
+

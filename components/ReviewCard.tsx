@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -23,18 +23,26 @@ export interface ReviewItem {
   likes: ReviewLikeUser[];
 }
 
-export const RATING_LABELS: Record<number, string> = {
-  1: "Vakit Kaybı",
-  2: "Çok Zayıf",
-  3: "Zayıf",
-  4: "Vasat Altı",
-  5: "Ortalama",
-  6: "İzlenir",
-  7: "İyi",
-  8: "Çok İyi",
-  9: "Harika",
-  10: "Başyapıt",
+export const FIVE_STAR_LABELS: Record<number, string> = {
+  1: "Zayıf",
+  2: "Ortalama",
+  3: "İyi",
+  4: "Çok İyi",
+  5: "Başyapıt",
 };
+
+export function toFiveScale(
+  rawRating: number | null | undefined
+): number | null {
+  if (typeof rawRating !== "number" || Number.isNaN(rawRating)) return null;
+  const converted = rawRating / 2;
+  const clamped = Math.max(0.5, Math.min(5, converted));
+  return Math.round(clamped * 2) / 2;
+}
+
+export function formatFiveScale(score: number): string {
+  return Number.isInteger(score) ? `${score}` : score.toFixed(1);
+}
 
 export function StarRatingInput({
   value,
@@ -46,8 +54,10 @@ export function StarRatingInput({
   size?: "sm" | "md";
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
-  const activeScore = hovered ?? value;
+  const currentFive = toFiveScale(value) ?? 4;
+  const activeFive = hovered ?? currentFive;
   const starSize = size === "sm" ? "w-5 h-5" : "w-6 h-6";
+  const labelKey = Math.max(1, Math.min(5, Math.round(activeFive)));
 
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -55,15 +65,15 @@ export function StarRatingInput({
         className="flex items-center gap-1"
         onMouseLeave={() => setHovered(null)}
       >
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((star) => {
-          const isFilled = star <= activeScore;
+        {[1, 2, 3, 4, 5].map((star) => {
+          const isFilled = star <= activeFive;
           return (
             <button
               key={star}
               type="button"
               onMouseEnter={() => setHovered(star)}
-              onClick={() => onChange(star)}
-              aria-label={`${star} puan`}
+              onClick={() => onChange(star * 2)}
+              aria-label={`${star} / 5 puan`}
               className={`p-0.5 transition-transform duration-150 cursor-pointer ${
                 isFilled
                   ? "text-emerald-400 scale-105"
@@ -79,10 +89,12 @@ export function StarRatingInput({
       </div>
 
       <div className="flex items-center gap-2 text-sm">
-        <span className="font-bold text-emerald-400">{activeScore}/10</span>
+        <span className="font-bold text-emerald-400">
+          {formatFiveScale(activeFive)}/5
+        </span>
         <span className="text-neutral-500">•</span>
         <span className="text-neutral-300 font-medium">
-          {RATING_LABELS[activeScore]}
+          {FIVE_STAR_LABELS[labelKey]}
         </span>
       </div>
     </div>
@@ -90,14 +102,14 @@ export function StarRatingInput({
 }
 
 function VisualFiveStars({ rating }: { rating: number }) {
-  const fiveScale = rating / 2;
+  const fiveScale = toFiveScale(rating) ?? 0;
   const fullStars = Math.floor(fiveScale);
   const hasHalf = fiveScale - fullStars >= 0.5;
 
   return (
     <div
       className="inline-flex items-center gap-0.5 text-emerald-400"
-      title={`${rating}/10`}
+      title={`${formatFiveScale(fiveScale)}/5`}
     >
       {[0, 1, 2, 3, 4].map((idx) => {
         if (idx < fullStars) {
@@ -190,6 +202,7 @@ export default function ReviewCard({
   const isLikedByMe = Boolean(
     currentUserId && review.likes.some((l) => l.user_id === currentUserId)
   );
+  const fiveScore = toFiveScale(review.rating);
 
   const isLongText = review.content.length > 260;
   const displayedText =
@@ -417,7 +430,7 @@ export default function ReviewCard({
                   </Link>
                 </span>
 
-                {review.rating && <VisualFiveStars rating={review.rating} />}
+                {fiveScore !== null && <VisualFiveStars rating={review.rating!} />}
 
                 {watchedLabelDate && (
                   <span className="text-xs text-zinc-500 ml-0.5">
@@ -497,11 +510,11 @@ export default function ReviewCard({
 
           {!isEditing && (
             <div className="flex items-center gap-2.5 flex-wrap mt-1.5 text-xs text-zinc-400">
-              {review.rating && (
+              {fiveScore !== null && (
                 <div className="inline-flex items-center gap-1.5">
-                  <VisualFiveStars rating={review.rating} />
+                  <VisualFiveStars rating={review.rating!} />
                   <span className="text-xs font-semibold text-emerald-400/90">
-                    {review.rating}/10
+                    {formatFiveScale(fiveScore)}/5
                   </span>
                 </div>
               )}

@@ -127,7 +127,7 @@ export default async function Home({
                     <div className="flex items-center gap-2 text-sm text-neutral-500 mt-1">
                       <span className="text-yellow-500">★</span>
                       <span>
-                        {movie.vote_average ? movie.vote_average.toFixed(1) : "0.0"}/10
+                        {movie.vote_average ? (movie.vote_average / 2).toFixed(1) : "0.0"}/5
                       </span>
                       {movie.release_date && (
                         <span>• {movie.release_date.split("-")[0]}</span>
@@ -143,3 +143,6 @@ export default async function Home({
     </main>
   );
 }
+
+
+

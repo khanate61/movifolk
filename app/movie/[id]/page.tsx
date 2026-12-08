@@ -87,19 +87,27 @@ export default async function MoviePage({ params }: { params: Promise<{ id: stri
               <h2 className="text-xl font-semibold mb-4 text-neutral-200">Öne Çıkan Oyuncular</h2>
               <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
                 {movie.credits.cast.slice(0, 6).map((actor: any) => (
-                  <div key={actor.id} className="flex-shrink-0 w-24 text-center">
+                  <Link
+                    href={`/person/${actor.id}`}
+                    key={actor.id}
+                    className="flex-shrink-0 w-24 text-center group"
+                  >
                     {actor.profile_path ? (
                       <img
                         src={`https://image.tmdb.org/t/p/w185${actor.profile_path}`}
                         alt={actor.name}
-                        className="w-24 h-24 rounded-full object-cover mb-2 border border-neutral-800"
+                        className="w-24 h-24 rounded-full object-cover mb-2 border border-neutral-800 group-hover:border-amber-500 transition-colors"
                       />
                     ) : (
-                      <div className="w-24 h-24 rounded-full bg-neutral-800 mb-2 border border-neutral-700"></div>
+                      <div className="w-24 h-24 rounded-full bg-neutral-800 mb-2 border border-neutral-700 group-hover:border-amber-500 transition-colors flex items-center justify-center text-neutral-500 text-xs">
+                        Fotoğraf Yok
+                      </div>
                     )}
-                    <p className="text-sm font-medium text-neutral-200 truncate">{actor.name}</p>
+                    <p className="text-sm font-medium text-neutral-200 truncate group-hover:text-amber-400 transition-colors">
+                      {actor.name}
+                    </p>
                     <p className="text-xs text-neutral-500 truncate">{actor.character}</p>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </div>

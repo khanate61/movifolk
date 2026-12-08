@@ -31,8 +31,8 @@ export default function PublicUserProfilePage() {
       ? decodeURIComponent(params.username)
       : "";
 
-  const [activeTab, setActiveTab] = useState<"watchlist" | "comments">(
-    "watchlist"
+  const [activeTab, setActiveTab] = useState<"comments" | "watchlist">(
+    "comments"
   );
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
@@ -463,16 +463,6 @@ export default function PublicUserProfilePage() {
       {/* Sekmeler */}
       <div className="flex items-center gap-2 border-b border-zinc-800 mb-8">
         <button
-          onClick={() => setActiveTab("watchlist")}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition cursor-pointer ${
-            activeTab === "watchlist"
-              ? "border-amber-500 text-amber-400"
-              : "border-transparent text-zinc-400 hover:text-zinc-200"
-          }`}
-        >
-          İzleme Listesi ({watchlist.length})
-        </button>
-        <button
           onClick={() => setActiveTab("comments")}
           className={`px-5 py-3 text-sm font-semibold border-b-2 transition cursor-pointer ${
             activeTab === "comments"
@@ -482,7 +472,42 @@ export default function PublicUserProfilePage() {
         >
           Son İncelemeleri ({reviews.length})
         </button>
+        <button
+          onClick={() => setActiveTab("watchlist")}
+          className={`px-5 py-3 text-sm font-semibold border-b-2 transition cursor-pointer ${
+            activeTab === "watchlist"
+              ? "border-amber-500 text-amber-400"
+              : "border-transparent text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          İzleme Listesi ({watchlist.length})
+        </button>
       </div>
+
+      {/* Son İncelemeleri */}
+      {activeTab === "comments" && (
+        <div className="max-w-4xl">
+          {reviews.length === 0 ? (
+            <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-12 text-center">
+              <p className="text-neutral-400 text-sm">
+                @{profile.username} henüz hiçbir filme inceleme yazmamış.
+              </p>
+            </div>
+          ) : (
+            <div>
+              {reviews.map((review) => (
+                <ReviewCard
+                  key={review.id}
+                  review={review}
+                  currentUserId={currentUserId}
+                  showAuthor={false}
+                  onToggleLike={handleToggleLike}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* İzleme Listesi */}
       {activeTab === "watchlist" && (
@@ -522,31 +547,6 @@ export default function PublicUserProfilePage() {
             </div>
           )}
         </>
-      )}
-
-      {/* Son İncelemeleri */}
-      {activeTab === "comments" && (
-        <div className="max-w-4xl">
-          {reviews.length === 0 ? (
-            <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-12 text-center">
-              <p className="text-neutral-400 text-sm">
-                @{profile.username} henüz hiçbir filme inceleme yazmamış.
-              </p>
-            </div>
-          ) : (
-            <div>
-              {reviews.map((review) => (
-                <ReviewCard
-                  key={review.id}
-                  review={review}
-                  currentUserId={currentUserId}
-                  showAuthor={false}
-                  onToggleLike={handleToggleLike}
-                />
-              ))}
-            </div>
-          )}
-        </div>
       )}
     </main>
   );

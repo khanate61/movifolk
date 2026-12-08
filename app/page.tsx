@@ -2,6 +2,7 @@ import { getTrendingMovies } from "@/lib/tmdb";
 import Image from "next/image";
 import Link from "next/link";
 import MovieFilterBar from "@/components/MovieFilterBar";
+import HomeActivityFeed from "@/components/HomeActivityFeed";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,8 @@ export default async function Home({
     movies = await getTrendingMovies();
   }
 
+  const showActivityFeed = !query && !genre;
+
   return (
     <main className="min-h-screen bg-neutral-950 text-white p-6 md:p-8 max-w-7xl mx-auto">
       <h1 className="text-3xl md:text-4xl font-bold mb-6 text-neutral-100">
@@ -76,6 +79,8 @@ export default async function Home({
       </h1>
 
       <MovieFilterBar initialQuery={query} initialGenre={genre} />
+
+      {showActivityFeed && <HomeActivityFeed />}
 
       {movies.length === 0 ? (
         <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-12 text-center">

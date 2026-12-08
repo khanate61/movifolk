@@ -300,7 +300,6 @@ export default function HomeActivityFeed() {
     <div className="my-8">
       {userId && (
         <p className="text-sm text-zinc-400 mb-6">
-          Tekrar hoş geldin,{" "}
           <span className="font-semibold text-zinc-100">
             {username || "sinemasever"}
           </span>

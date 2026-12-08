@@ -47,6 +47,40 @@ async function getMoviesByGenre(genreId: string) {
   return data.results || [];
 }
 
+function StarRatingDisplay({ voteAverage }: { voteAverage?: number | null }) {
+  const rawFive =
+    typeof voteAverage === "number" && !Number.isNaN(voteAverage)
+      ? Math.max(0, Math.min(5, voteAverage / 2))
+      : 0;
+  const roundedHalf = Math.round(rawFive * 2) / 2;
+  const fullStars = Math.floor(roundedHalf);
+  const hasHalf = roundedHalf - fullStars >= 0.5;
+
+  return (
+    <span
+      className="inline-flex items-center gap-0.5 text-emerald-400"
+      title={`${roundedHalf.toFixed(1)}/5`}
+    >
+      {Array.from({ length: fullStars }).map((_, idx) => (
+        <svg
+          key={idx}
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          className="w-3.5 h-3.5"
+        >
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+        </svg>
+      ))}
+      {hasHalf && (
+        <span className="text-xs font-extrabold leading-none px-0.5">½</span>
+      )}
+      {fullStars === 0 && !hasHalf && (
+        <span className="text-xs text-neutral-600">—</span>
+      )}
+    </span>
+  );
+}
+
 export default async function Home({
   searchParams,
 }: {
@@ -75,7 +109,11 @@ export default async function Home({
     <main className="min-h-screen bg-neutral-950 text-white p-6 md:p-8 max-w-7xl mx-auto">
       {showActivityFeed && <HomeActivityFeed />}
 
-      <section className={showActivityFeed ? "mt-12 pt-8 border-t border-zinc-800/80" : ""}>
+      <section
+        className={
+          showActivityFeed ? "mt-12 pt-8 border-t border-zinc-800/80" : ""
+        }
+      >
         <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
           <h1 className="text-2xl md:text-3xl font-bold text-neutral-100">
             {trendingHeading}
@@ -125,10 +163,7 @@ export default async function Home({
                       {movie.title}
                     </h2>
                     <div className="flex items-center gap-2 text-sm text-neutral-500 mt-1">
-                      <span className="text-yellow-500">★</span>
-                      <span>
-                        {movie.vote_average ? (movie.vote_average / 2).toFixed(1) : "0.0"}/5
-                      </span>
+                      <StarRatingDisplay voteAverage={movie.vote_average} />
                       {movie.release_date && (
                         <span>• {movie.release_date.split("-")[0]}</span>
                       )}
@@ -143,6 +178,3 @@ export default async function Home({
     </main>
   );
 }
-
-
-

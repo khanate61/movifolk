@@ -29,8 +29,8 @@ interface FriendshipItem {
 
 export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState<
-    "watchlist" | "comments" | "friends"
-  >("watchlist");
+    "comments" | "watchlist" | "friends"
+  >("comments");
   const [userId, setUserId] = useState<string>("");
   const [username, setUsername] = useState<string>("");
   const [email, setEmail] = useState<string>("");
@@ -319,22 +319,42 @@ export default function ProfilePage() {
             <p className="text-xs text-zinc-400">Arkadaş</p>
           </button>
           <div className="h-8 w-px bg-zinc-800" />
-          <div className="text-center">
-            <p className="text-2xl font-bold text-amber-400">
+          <button
+            type="button"
+            onClick={() => setActiveTab("watchlist")}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-2xl font-bold text-amber-400 group-hover:text-amber-300 transition-colors">
               {watchlist.length}
             </p>
             <p className="text-xs text-zinc-400">İzleme Listesi</p>
-          </div>
+          </button>
           <div className="h-8 w-px bg-zinc-800" />
-          <div className="text-center">
-            <p className="text-2xl font-bold text-white">{reviews.length}</p>
+          <button
+            type="button"
+            onClick={() => setActiveTab("comments")}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-2xl font-bold text-white group-hover:text-amber-400 transition-colors">
+              {reviews.length}
+            </p>
             <p className="text-xs text-zinc-400">İnceleme</p>
-          </div>
+          </button>
         </div>
       </div>
 
       {/* Sekmeler */}
       <div className="flex items-center gap-2 border-b border-zinc-800 mb-8 overflow-x-auto">
+        <button
+          onClick={() => setActiveTab("comments")}
+          className={`px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition cursor-pointer ${
+            activeTab === "comments"
+              ? "border-amber-500 text-amber-400"
+              : "border-transparent text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          Son İncelemelerim ({reviews.length})
+        </button>
         <button
           onClick={() => setActiveTab("watchlist")}
           className={`px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition cursor-pointer ${
@@ -344,16 +364,6 @@ export default function ProfilePage() {
           }`}
         >
           İzleme Listem ({watchlist.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("comments")}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition cursor-pointer ${
-            activeTab === "comments"
-              ? "border-amber-500 text-amber-400"
-              : "border-transparent text-zinc-400 hover:text-zinc-200"
-          }`}
-        >
-          İncelemelerim ({reviews.length})
         </button>
         <button
           onClick={() => setActiveTab("friends")}
@@ -372,7 +382,37 @@ export default function ProfilePage() {
         </button>
       </div>
 
-      {/* Sekme 1: İzleme Listesi */}
+      {/* Sekme 1: Son İncelemelerim */}
+      {activeTab === "comments" && (
+        <div className="max-w-4xl">
+          {reviews.length === 0 ? (
+            <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-12 text-center">
+              <p className="text-neutral-300 text-lg mb-2">
+                Henüz hiç inceleme yazmamışsın.
+              </p>
+              <p className="text-neutral-500 text-sm">
+                İzlediğin filmlerin detay sayfasına girip puan vererek inceleme yazabilirsin.
+              </p>
+            </div>
+          ) : (
+            <div>
+              {reviews.map((review) => (
+                <ReviewCard
+                  key={review.id}
+                  review={review}
+                  currentUserId={userId}
+                  showAuthor={false}
+                  onToggleLike={handleToggleLike}
+                  onUpdate={handleUpdateReview}
+                  onDelete={handleDeleteReview}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sekme 2: İzleme Listesi */}
       {activeTab === "watchlist" && (
         <>
           {watchlist.length === 0 ? (
@@ -424,36 +464,6 @@ export default function ProfilePage() {
             </div>
           )}
         </>
-      )}
-
-      {/* Sekme 2: İncelemelerim */}
-      {activeTab === "comments" && (
-        <div className="max-w-4xl">
-          {reviews.length === 0 ? (
-            <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-12 text-center">
-              <p className="text-neutral-300 text-lg mb-2">
-                Henüz hiç inceleme yazmamışsın.
-              </p>
-              <p className="text-neutral-500 text-sm">
-                İzlediğin filmlerin detay sayfasına girip izleme tarihini seçerek inceleme yazabilirsin.
-              </p>
-            </div>
-          ) : (
-            <div>
-              {reviews.map((review) => (
-                <ReviewCard
-                  key={review.id}
-                  review={review}
-                  currentUserId={userId}
-                  showAuthor={false}
-                  onToggleLike={handleToggleLike}
-                  onUpdate={handleUpdateReview}
-                  onDelete={handleDeleteReview}
-                />
-              ))}
-            </div>
-          )}
-        </div>
       )}
 
       {/* Sekme 3: Arkadaşlarım */}
@@ -528,7 +538,7 @@ export default function ProfilePage() {
                   Henüz arkadaşın bulunmuyor.
                 </p>
                 <p className="text-neutral-500 text-sm mb-6">
-                  Ana sayfadaki arama kutusundan kullanıcıları arayıp profillerinden arkadaşlık isteği gönderebilirsin.
+                  Üstteki arama kutusundan kullanıcıları arayıp profillerinden arkadaşlık isteği gönderebilirsin.
                 </p>
                 <Link
                   href="/"

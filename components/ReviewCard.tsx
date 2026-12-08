@@ -177,7 +177,6 @@ export default function ReviewCard({
 }: ReviewCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showLikersModal, setShowLikersModal] = useState(false);
-
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(review.content);
   const [editRating, setEditRating] = useState(review.rating || 8);
@@ -367,7 +366,7 @@ export default function ReviewCard({
     showLikersModal && (
       <div
         onClick={() => setShowLikersModal(false)}
-        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
       >
         <div
           onClick={(e) => e.stopPropagation()}
@@ -412,12 +411,10 @@ export default function ReviewCard({
       </div>
     );
 
-  // FİLM SAYFASI GÖRÜNÜMÜ (Sol: Yuvarlak Avatar, Üst: İnceleme: @kullanıcı + Yıldızlar)
   if (variant === "movie") {
     return (
       <>
         <article className="py-5 border-b border-zinc-800/80 last:border-b-0 flex gap-4">
-          {/* Sol: Yuvarlak Kullanıcı Avatarı */}
           <Link
             href={`/user/${encodeURIComponent(review.username)}`}
             className="w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 hover:border-amber-500 text-amber-400 flex items-center justify-center text-sm font-bold uppercase shrink-0 transition-colors"
@@ -425,7 +422,6 @@ export default function ReviewCard({
             {review.username.charAt(0)}
           </Link>
 
-          {/* Sağ: İnceleme Bilgileri */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap text-sm">
@@ -442,4 +438,140 @@ export default function ReviewCard({
                 {review.rating && <VisualFiveStars rating={review.rating} />}
 
                 {review.watched_date && (
-                  <span className="text
+                  <span className="text-xs text-zinc-500">
+                    • İzlendi {formatTurkishShortDate(review.watched_date)}
+                  </span>
+                )}
+              </div>
+
+              {renderOwnerActions()}
+            </div>
+
+            {isEditing ? (
+              renderEditForm()
+            ) : (
+              <>
+                <p className="mt-2.5 text-neutral-200 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line">
+                  {displayedText}
+                  {isLongText && (
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(!expanded)}
+                      className="ml-1.5 text-zinc-400 hover:text-white font-semibold text-xs cursor-pointer"
+                    >
+                      {expanded ? "daha az göster" : "devamını oku"}
+                    </button>
+                  )}
+                </p>
+                {renderLikeBar()}
+              </>
+            )}
+          </div>
+        </article>
+
+        {renderLikersModal()}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <article className="py-6 border-b border-zinc-800/90 last:border-b-0 flex gap-4 sm:gap-5 group">
+        <Link
+          href={`/movie/${review.movie_id}`}
+          className="w-16 sm:w-20 aspect-[2/3] rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800 group-hover:border-amber-500/40 transition-colors shrink-0 self-start shadow-md"
+        >
+          {poster ? (
+            <img
+              src={`https://image.tmdb.org/t/p/w185${poster}`}
+              alt={review.movie_title || "Film Afişi"}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-[10px] text-zinc-500 p-1.5 text-center">
+              Afiş Yok
+            </div>
+          )}
+        </Link>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <Link
+                href={`/movie/${review.movie_id}`}
+                className="text-lg sm:text-xl font-bold text-neutral-100 hover:text-amber-400 transition-colors leading-tight"
+              >
+                {review.movie_title || `Film #${review.movie_id}`}
+              </Link>
+              {year && (
+                <span className="text-sm sm:text-base font-normal text-zinc-500">
+                  {year}
+                </span>
+              )}
+            </div>
+
+            {renderOwnerActions()}
+          </div>
+
+          {!isEditing && (
+            <div className="flex items-center gap-2.5 flex-wrap mt-1.5 text-xs text-zinc-400">
+              {review.rating && (
+                <div className="inline-flex items-center gap-1.5">
+                  <VisualFiveStars rating={review.rating} />
+                  <span className="text-xs font-semibold text-emerald-400/90">
+                    {review.rating}/10
+                  </span>
+                </div>
+              )}
+
+              {review.watched_date && (
+                <span className="text-zinc-400">
+                  İzlendi{" "}
+                  <span className="text-zinc-300 font-medium">
+                    {formatTurkishShortDate(review.watched_date)}
+                  </span>
+                </span>
+              )}
+
+              {showAuthor && (
+                <Link
+                  href={`/user/${encodeURIComponent(review.username)}`}
+                  className="inline-flex items-center gap-1.5 text-zinc-300 hover:text-amber-400 font-medium transition-colors"
+                >
+                  <span className="w-4 h-4 rounded-full bg-amber-500 text-zinc-950 inline-flex items-center justify-center text-[10px] font-bold uppercase">
+                    {review.username.charAt(0)}
+                  </span>
+                  @{review.username}
+                </Link>
+              )}
+            </div>
+          )}
+
+          {isEditing ? (
+            renderEditForm()
+          ) : (
+            <>
+              <div className="mt-3">
+                <p className="text-neutral-300 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line">
+                  {displayedText}
+                  {isLongText && (
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(!expanded)}
+                      className="ml-1.5 text-zinc-400 hover:text-white font-semibold text-xs cursor-pointer"
+                    >
+                      {expanded ? "daha az göster" : "devamını oku"}
+                    </button>
+                  )}
+                </p>
+              </div>
+              {renderLikeBar()}
+            </>
+          )}
+        </div>
+      </article>
+
+      {renderLikersModal()}
+    </>
+  );
+}

@@ -179,7 +179,6 @@ export default function HomeActivityFeed() {
   const supabase = useMemo(() => createClient(), []);
 
   const [userId, setUserId] = useState<string | null>(null);
-  const [username, setUsername] = useState<string | null>(null);
   const [allActivities, setAllActivities] = useState<ActivityEntry[]>([]);
   const [friendActivities, setFriendActivities] = useState<ActivityEntry[]>([]);
   const [expandFriends, setExpandFriends] = useState(false);
@@ -200,16 +199,6 @@ export default function HomeActivityFeed() {
       const friendIds = new Set<string>();
 
       if (currentUid) {
-        const { data: meProfile } = await supabase
-          .from("profiles")
-          .select("username")
-          .eq("id", currentUid)
-          .maybeSingle();
-
-        if (active && meProfile?.username) {
-          setUsername(meProfile.username);
-        }
-
         const { data: friendshipRows } = await supabase
           .from("friendships")
           .select("requester_id, receiver_id, status")
@@ -298,14 +287,6 @@ export default function HomeActivityFeed() {
 
   return (
     <div className="my-8">
-      {userId && (
-        <p className="text-sm text-zinc-400 mb-6">
-          <span className="font-semibold text-zinc-100">
-            {username || "sinemasever"}
-          </span>
-        </p>
-      )}
-
       {userId && (
         <ActivityStrip
           title="Arkadaşlarından Son Aktiviteler"

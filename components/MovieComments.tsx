@@ -1,55 +1,129 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "../utils/supabase/client";
-
-interface CommentItem {
-  id: string;
-  content: string;
-  rating: number | null;
-  created_at: string;
-  user_id: string;
-  profiles: { username: string | null } | { username: string | null }[] | null;
-}
+import ReviewCard, {
+  ReviewItem,
+  ReviewLikeUser,
+  StarRatingInput,
+} from "./ReviewCard";
 
 interface MovieCommentsProps {
   movieId: number;
   movieTitle: string;
+  posterPath?: string | null;
+  releaseYear?: string | null;
 }
 
 export default function MovieComments({
   movieId,
   movieTitle,
+  posterPath = null,
+  releaseYear = null,
 }: MovieCommentsProps) {
-  const [comments, setComments] = useState<CommentItem[]>([]);
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [content, setContent] = useState("");
   const [rating, setRating] = useState<number>(8);
+  const [watchedDate, setWatchedDate] = useState<string>(todayStr);
   const [userId, setUserId] = useState<string | null>(null);
+  const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<
+    "newest" | "popular" | "highest" | "lowest"
+  >("newest");
 
   const supabase = createClient();
 
-  const fetchComments = async () => {
-    const { data } = await supabase
+  const fetchCommentsAndLikes = async () => {
+    const { data: commentsData } = await supabase
       .from("comments")
-      .select("id, content, rating, created_at, user_id, profiles(username)")
+      .select(
+        "id, movie_id, movie_title, poster_path, release_year, watched_date, content, rating, created_at, user_id, profiles(username)"
+      )
       .eq("movie_id", movieId)
       .order("created_at", { ascending: false });
 
-    if (data) {
-      setComments(data as CommentItem[]);
+    const rawComments = commentsData || [];
+    const commentIds = rawComments.map((c: any) => c.id);
+
+    const likesByComment: Record<string, ReviewLikeUser[]> = {};
+
+    if (commentIds.length > 0) {
+      const { data: likesData } = await supabase
+        .from("comment_likes")
+        .select("comment_id, user_id")
+        .in("comment_id", commentIds);
+
+      if (likesData && likesData.length > 0) {
+        const likerIds = Array.from(
+          new Set(likesData.map((l: any) => l.user_id))
+        );
+        const { data: likerProfiles } = await supabase
+          .from("profiles")
+          .select("id, username")
+          .in("id", likerIds);
+
+        const usernameMap: Record<string, string> = {};
+        for (const p of likerProfiles || []) {
+          if (p.username) usernameMap[p.id] = p.username;
+        }
+
+        for (const l of likesData) {
+          if (!likesByComment[l.comment_id]) {
+            likesByComment[l.comment_id] = [];
+          }
+          likesByComment[l.comment_id].push({
+            user_id: l.user_id,
+            username: usernameMap[l.user_id] || "kullanici",
+          });
+        }
+      }
     }
+
+    const mapped: ReviewItem[] = rawComments.map((c: any) => {
+      const authorUsername = Array.isArray(c.profiles)
+        ? c.profiles[0]?.username || "kullanici"
+        : c.profiles?.username || "kullanici";
+
+      return {
+        id: c.id,
+        movie_id: c.movie_id,
+        movie_title: c.movie_title || movieTitle,
+        poster_path: c.poster_path || posterPath,
+        release_year: c.release_year || releaseYear,
+        watched_date: c.watched_date || null,
+        content: c.content,
+        rating: c.rating,
+        created_at: c.created_at,
+        user_id: c.user_id,
+        username: authorUsername,
+        likes: likesByComment[c.id] || [],
+      };
+    });
+
+    setReviews(mapped);
     setLoading(false);
   };
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      setUserId(data.user?.id ?? null);
+    supabase.auth.getUser().then(async ({ data }) => {
+      const uid = data.user?.id ?? null;
+      setUserId(uid);
+      if (uid) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("username")
+          .eq("id", uid)
+          .maybeSingle();
+        if (prof?.username) setCurrentUsername(prof.username);
+      }
     });
-    fetchComments();
+    fetchCommentsAndLikes();
   }, [movieId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -63,6 +137,9 @@ export default function MovieComments({
       user_id: userId,
       movie_id: movieId,
       movie_title: movieTitle,
+      poster_path: posterPath,
+      release_year: releaseYear,
+      watched_date: watchedDate || null,
       content: content.trim(),
       rating,
     });
@@ -71,10 +148,61 @@ export default function MovieComments({
       setErrorMsg("Yorum gönderilemedi: " + error.message);
     } else {
       setContent("");
-      await fetchComments();
+      setWatchedDate(todayStr);
+      await fetchCommentsAndLikes();
     }
 
     setSubmitting(false);
+  };
+
+  const handleToggleLike = async (commentId: string) => {
+    if (!userId) return;
+
+    const target = reviews.find((r) => r.id === commentId);
+    if (!target) return;
+
+    const alreadyLiked = target.likes.some((l) => l.user_id === userId);
+
+    setReviews((prev) =>
+      prev.map((r) => {
+        if (r.id !== commentId) return r;
+        return {
+          ...r,
+          likes: alreadyLiked
+            ? r.likes.filter((l) => l.user_id !== userId)
+            : [...r.likes, { user_id: userId, username: currentUsername }],
+        };
+      })
+    );
+
+    if (alreadyLiked) {
+      await supabase
+        .from("comment_likes")
+        .delete()
+        .eq("comment_id", commentId)
+        .eq("user_id", userId);
+    } else {
+      await supabase.from("comment_likes").insert({
+        comment_id: commentId,
+        user_id: userId,
+      });
+    }
+  };
+
+  const handleUpdate = async (
+    commentId: string,
+    updated: { content: string; rating: number; watched_date: string | null }
+  ) => {
+    const { error } = await supabase
+      .from("comments")
+      .update(updated)
+      .eq("id", commentId);
+
+    if (!error) {
+      setReviews((prev) =>
+        prev.map((r) => (r.id === commentId ? { ...r, ...updated } : r))
+      );
+    }
   };
 
   const handleDelete = async (commentId: string) => {
@@ -84,151 +212,218 @@ export default function MovieComments({
       .eq("id", commentId);
 
     if (!error) {
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      setReviews((prev) => prev.filter((r) => r.id !== commentId));
     }
   };
 
-  const getUsername = (profiles: CommentItem["profiles"]) => {
-    if (!profiles) return "kullanici";
-    if (Array.isArray(profiles)) return profiles[0]?.username || "kullanici";
-    return profiles.username || "kullanici";
-  };
-
-  const ratedComments = comments.filter((c) => typeof c.rating === "number");
+  const ratedReviews = reviews.filter((r) => typeof r.rating === "number");
   const averageRating =
-    ratedComments.length > 0
+    ratedReviews.length > 0
       ? (
-          ratedComments.reduce((sum, c) => sum + (c.rating || 0), 0) /
-          ratedComments.length
+          ratedReviews.reduce((sum, r) => sum + (r.rating || 0), 0) /
+          ratedReviews.length
         ).toFixed(1)
       : null;
 
-  return (
-    <div className="mt-16 border-t border-neutral-800 pt-10 max-w-4xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <h2 className="text-2xl font-bold text-neutral-200">
-          Yorumlar ({comments.length})
-        </h2>
+  const sortedReviews = useMemo(() => {
+    const list = [...reviews];
+    if (sortBy === "popular") {
+      return list.sort((a, b) => b.likes.length - a.likes.length);
+    }
+    if (sortBy === "highest") {
+      return list.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
+    }
+    if (sortBy === "lowest") {
+      return list.sort((a, b) => (a.rating ?? 99) - (b.rating ?? 99));
+    }
+    return list.sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }, [reviews, sortBy]);
 
-        <div className="flex items-center gap-2.5 bg-zinc-900 border border-zinc-800 px-4 py-2 rounded-xl self-start sm:self-auto">
-          <span className="text-xs font-medium text-zinc-400">
-            Movifolk Puanı:
+  return (
+    <section className="mt-16 border-t border-neutral-800/80 pt-10 max-w-4xl mx-auto">
+      {/* Üst Başlık ve Movifolk Puan Kartı */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div className="flex items-center gap-3">
+          <h2 className="text-2xl font-bold text-neutral-100">
+            Topluluk İncelemeleri
+          </h2>
+          <span className="text-xs font-semibold bg-neutral-800 text-neutral-300 px-2.5 py-1 rounded-full">
+            {reviews.length}
           </span>
-          {averageRating ? (
-            <span className="text-sm font-bold text-amber-400">
-              ★ {averageRating}/10{" "}
-              <span className="text-xs font-normal text-zinc-500">
-                ({ratedComments.length} oy)
-              </span>
-            </span>
-          ) : (
-            <span className="text-xs text-zinc-500">Henüz puanlanmadı</span>
-          )}
+        </div>
+
+        <div className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 px-4 py-2.5 rounded-2xl self-start sm:self-auto">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center font-bold">
+            ★
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wider text-zinc-400 font-medium">
+              Movifolk Puanı
+            </p>
+            {averageRating ? (
+              <p className="text-sm font-bold text-white">
+                <span className="text-amber-400">{averageRating}</span>
+                <span className="text-zinc-500 font-normal">/10</span>{" "}
+                <span className="text-xs font-normal text-zinc-400">
+                  ({ratedReviews.length} oy)
+                </span>
+              </p>
+            ) : (
+              <p className="text-xs text-zinc-400">İlk puanı sen ver</p>
+            )}
+          </div>
         </div>
       </div>
 
+      {/* Yorum Yazma Alanı */}
       {userId ? (
         <form
           onSubmit={handleSubmit}
-          className="bg-neutral-900 p-6 rounded-xl border border-neutral-800 mb-8"
+          className="bg-zinc-900/70 p-6 rounded-2xl border border-zinc-800/90 shadow-lg mb-10"
         >
-          <div className="flex items-center gap-3 mb-4">
-            <label className="text-sm text-neutral-300">Puanın:</label>
-            <select
-              value={rating}
-              onChange={(e) => setRating(Number(e.target.value))}
-              className="bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-sm text-amber-400 font-semibold focus:outline-none"
-            >
-              {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((num) => (
-                <option key={num} value={num}>
-                  ★ {num}/10
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+            <div>
+              <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
+                Filme Puanın
+              </label>
+              <StarRatingInput value={rating} onChange={setRating} />
+            </div>
+
+            <div>
+              <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
+                İzleme Tarihi
+              </label>
+              <input
+                type="date"
+                value={watchedDate}
+                max={todayStr}
+                onChange={(e) => setWatchedDate(e.target.value)}
+                className="bg-neutral-950 border border-neutral-800 focus:border-amber-500/60 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none"
+              />
+            </div>
           </div>
 
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Bu film hakkında ne düşünüyorsun?"
-            required
-            className="w-full bg-neutral-950 p-4 rounded-lg text-white resize-none border border-neutral-800 focus:outline-none focus:border-neutral-500 transition-colors"
-            rows={3}
-          />
+          <div className="relative">
+            <textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value.slice(0, 1000))}
+              placeholder={`${movieTitle} hakkında düşüncelerini paylaş...`}
+              required
+              className="w-full bg-neutral-950/90 p-4 rounded-xl text-sm text-white placeholder-neutral-500 resize-none border border-neutral-800 focus:outline-none focus:border-amber-500/60 transition-colors"
+              rows={3}
+            />
+            <span className="absolute bottom-3 right-3 text-[11px] text-neutral-600">
+              {content.length}/1000
+            </span>
+          </div>
 
           {errorMsg && (
-            <p className="text-red-400 text-sm mt-2">{errorMsg}</p>
+            <p className="text-rose-400 text-sm mt-2">{errorMsg}</p>
           )}
 
-          <div className="flex justify-end mt-4">
+          <div className="flex items-center justify-between mt-4">
+            <p className="text-xs text-neutral-500">
+              İncelemen profilinde ve film sayfasında yayınlanır.
+            </p>
             <button
               type="submit"
               disabled={submitting || !content.trim()}
-              className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+              className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-amber-500/10"
             >
-              {submitting ? "Gönderiliyor..." : "Yorum Gönder"}
+              {submitting ? "Paylaşılıyor..." : "İncelemeyi Paylaş"}
             </button>
           </div>
         </form>
       ) : (
-        <div className="bg-neutral-900/60 p-6 rounded-xl border border-neutral-800 mb-8 text-center">
-          <p className="text-neutral-300 text-sm mb-3">
-            Yorum yazmak ve puan vermek için hesabına giriş yapmalısın.
+        <div className="bg-zinc-900/50 p-7 rounded-2xl border border-zinc-800 mb-10 text-center">
+          <p className="text-neutral-200 font-medium mb-1">
+            Bu filmi izledin mi?
+          </p>
+          <p className="text-neutral-400 text-sm mb-4">
+            İzleme tarihini kaydetmek, puan vermek ve yorumları beğenmek için giriş yap.
           </p>
           <Link
             href="/login"
-            className="inline-block bg-amber-500 text-zinc-950 hover:bg-amber-400 px-5 py-2 rounded-lg text-sm font-semibold transition-colors"
+            className="inline-block bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors"
           >
             Giriş Yap
           </Link>
         </div>
       )}
 
+      {/* Sıralama Çubuğu */}
+      {reviews.length > 1 && (
+        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+          <span className="text-xs text-neutral-500 uppercase tracking-wider font-semibold">
+            Son İncelemeler
+          </span>
+          <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 overflow-x-auto">
+            {[
+              { id: "newest", label: "En Yeni" },
+              { id: "popular", label: "En Çok Beğenilen" },
+              { id: "highest", label: "En Yüksek Puan" },
+              { id: "lowest", label: "En Düşük Puan" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() =>
+                  setSortBy(
+                    tab.id as "newest" | "popular" | "highest" | "lowest"
+                  )
+                }
+                className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+                  sortBy === tab.id
+                    ? "bg-zinc-800 text-amber-400"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* İnceleme Listesi */}
       {loading ? (
-        <p className="text-neutral-500 text-sm">Yorumlar yükleniyor...</p>
-      ) : comments.length === 0 ? (
-        <p className="text-neutral-500 text-sm">
-          Henüz yorum yapılmamış. İlk yorumu sen yaz!
-        </p>
-      ) : (
-        <div className="space-y-4">
-          {comments.map((comment) => (
+        <div className="space-y-4 mt-4">
+          {[1, 2].map((n) => (
             <div
-              key={comment.id}
-              className="bg-neutral-900/80 p-5 rounded-xl border border-neutral-800"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-semibold text-sm text-neutral-200">
-                    @{getUsername(comment.profiles)}
-                  </span>
-                  {comment.rating && (
-                    <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-                      ★ {comment.rating}/10
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-neutral-500">
-                    {new Date(comment.created_at).toLocaleDateString("tr-TR")}
-                  </span>
-                  {userId === comment.user_id && (
-                    <button
-                      onClick={() => handleDelete(comment.id)}
-                      className="text-xs text-red-400 hover:underline cursor-pointer"
-                    >
-                      Sil
-                    </button>
-                  )}
-                </div>
-              </div>
-              <p className="text-neutral-300 text-sm leading-relaxed whitespace-pre-line">
-                {comment.content}
-              </p>
-            </div>
+              key={n}
+              className="h-32 rounded-2xl bg-zinc-900/50 border border-zinc-800/60 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : reviews.length === 0 ? (
+        <div className="bg-zinc-900/30 border border-dashed border-zinc-800 rounded-2xl p-10 text-center">
+          <p className="text-neutral-300 font-medium mb-1">
+            Henüz inceleme yazılmamış
+          </p>
+          <p className="text-neutral-500 text-sm">
+            {movieTitle} için ilk puanı ve incelemeyi sen paylaşabilirsin.
+          </p>
+        </div>
+      ) : (
+        <div>
+          {sortedReviews.map((review) => (
+            <ReviewCard
+              key={review.id}
+              review={review}
+              currentUserId={userId}
+              fallbackPosterPath={posterPath}
+              fallbackReleaseYear={releaseYear}
+              showAuthor={true}
+              onToggleLike={handleToggleLike}
+              onUpdate={handleUpdate}
+              onDelete={handleDelete}
+            />
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

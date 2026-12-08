@@ -4,21 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../utils/supabase/client";
+import ReviewCard, {
+  ReviewItem,
+  ReviewLikeUser,
+} from "../../components/ReviewCard";
 
 interface WatchlistItem {
   id: string;
   movie_id: number;
   movie_title: string;
   poster_path: string | null;
-  created_at: string;
-}
-
-interface UserCommentItem {
-  id: string;
-  movie_id: number;
-  movie_title: string | null;
-  content: string;
-  rating: number | null;
   created_at: string;
 }
 
@@ -40,7 +35,7 @@ export default function ProfilePage() {
   const [username, setUsername] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
-  const [comments, setComments] = useState<UserCommentItem[]>([]);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [friendships, setFriendships] = useState<FriendshipItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -79,7 +74,9 @@ export default function ProfilePage() {
           .order("created_at", { ascending: false }),
         supabase
           .from("comments")
-          .select("id, movie_id, movie_title, content, rating, created_at")
+          .select(
+            "id, movie_id, movie_title, poster_path, release_year, watched_date, content, rating, created_at, user_id"
+          )
           .eq("user_id", user.id)
           .order("created_at", { ascending: false }),
         supabase
@@ -89,67 +86,66 @@ export default function ProfilePage() {
           .order("created_at", { ascending: false }),
       ]);
 
-      setUsername(
-        profileData?.username || user.email?.split("@")[0] || "kullanici"
-      );
+      const resolvedUsername =
+        profileData?.username || user.email?.split("@")[0] || "kullanici";
+      setUsername(resolvedUsername);
 
       const loadedWatchlist = watchlistData || [];
-      let loadedComments = commentsData || [];
+      const rawComments = commentsData || [];
+      const commentIds = rawComments.map((c: any) => c.id);
 
-      const missingIds = Array.from(
-        new Set(
-          loadedComments.filter((c) => !c.movie_title).map((c) => c.movie_id)
-        )
-      );
+      const likesByComment: Record<string, ReviewLikeUser[]> = {};
+      if (commentIds.length > 0) {
+        const { data: likesData } = await supabase
+          .from("comment_likes")
+          .select("comment_id, user_id")
+          .in("comment_id", commentIds);
 
-      if (missingIds.length > 0) {
-        const resolvedTitles: Record<number, string> = {};
-
-        for (const id of missingIds) {
-          const fromWatchlist = loadedWatchlist.find(
-            (w) => w.movie_id === id
-          )?.movie_title;
-          if (fromWatchlist) {
-            resolvedTitles[id] = fromWatchlist;
-          }
-        }
-
-        const stillMissing = missingIds.filter((id) => !resolvedTitles[id]);
-        if (stillMissing.length > 0) {
-          try {
-            const res = await fetch(
-              `/api/movies/titles?ids=${stillMissing.join(",")}`
-            );
-            if (res.ok) {
-              const json = await res.json();
-              if (json?.titles) {
-                Object.assign(resolvedTitles, json.titles);
-              }
-            }
-          } catch {
-            // Hata durumunda yedek başlık gösterilir
-          }
-        }
-
-        if (Object.keys(resolvedTitles).length > 0) {
-          loadedComments = loadedComments.map((c) =>
-            !c.movie_title && resolvedTitles[c.movie_id]
-              ? { ...c, movie_title: resolvedTitles[c.movie_id] }
-              : c
+        if (likesData && likesData.length > 0) {
+          const likerIds = Array.from(
+            new Set(likesData.map((l: any) => l.user_id))
           );
+          const { data: likerProfiles } = await supabase
+            .from("profiles")
+            .select("id, username")
+            .in("id", likerIds);
 
-          Promise.all(
-            Object.entries(resolvedTitles).map(([mId, title]) =>
-              supabase
-                .from("comments")
-                .update({ movie_title: title })
-                .eq("user_id", user.id)
-                .eq("movie_id", Number(mId))
-                .is("movie_title", null)
-            )
-          ).catch(() => {});
+          const usernameMap: Record<string, string> = {};
+          for (const p of likerProfiles || []) {
+            if (p.username) usernameMap[p.id] = p.username;
+          }
+
+          for (const l of likesData) {
+            if (!likesByComment[l.comment_id]) {
+              likesByComment[l.comment_id] = [];
+            }
+            likesByComment[l.comment_id].push({
+              user_id: l.user_id,
+              username: usernameMap[l.user_id] || "kullanici",
+            });
+          }
         }
       }
+
+      const mappedReviews: ReviewItem[] = rawComments.map((c: any) => {
+        const fromWatchlist = loadedWatchlist.find(
+          (w) => w.movie_id === c.movie_id
+        );
+        return {
+          id: c.id,
+          movie_id: c.movie_id,
+          movie_title: c.movie_title || fromWatchlist?.movie_title || null,
+          poster_path: c.poster_path || fromWatchlist?.poster_path || null,
+          release_year: c.release_year || null,
+          watched_date: c.watched_date || null,
+          content: c.content,
+          rating: c.rating,
+          created_at: c.created_at,
+          user_id: c.user_id,
+          username: resolvedUsername,
+          likes: likesByComment[c.id] || [],
+        };
+      });
 
       const rawFriendships = friendshipsData || [];
       if (rawFriendships.length > 0) {
@@ -191,7 +187,7 @@ export default function ProfilePage() {
       }
 
       setWatchlist(loadedWatchlist);
-      setComments(loadedComments);
+      setReviews(mappedReviews);
       setLoading(false);
     }
 
@@ -205,10 +201,59 @@ export default function ProfilePage() {
     }
   };
 
-  const handleDeleteComment = async (id: string) => {
+  const handleToggleLike = async (commentId: string) => {
+    if (!userId) return;
+    const target = reviews.find((r) => r.id === commentId);
+    if (!target) return;
+
+    const alreadyLiked = target.likes.some((l) => l.user_id === userId);
+
+    setReviews((prev) =>
+      prev.map((r) => {
+        if (r.id !== commentId) return r;
+        return {
+          ...r,
+          likes: alreadyLiked
+            ? r.likes.filter((l) => l.user_id !== userId)
+            : [...r.likes, { user_id: userId, username }],
+        };
+      })
+    );
+
+    if (alreadyLiked) {
+      await supabase
+        .from("comment_likes")
+        .delete()
+        .eq("comment_id", commentId)
+        .eq("user_id", userId);
+    } else {
+      await supabase.from("comment_likes").insert({
+        comment_id: commentId,
+        user_id: userId,
+      });
+    }
+  };
+
+  const handleUpdateReview = async (
+    commentId: string,
+    updated: { content: string; rating: number; watched_date: string | null }
+  ) => {
+    const { error } = await supabase
+      .from("comments")
+      .update(updated)
+      .eq("id", commentId);
+
+    if (!error) {
+      setReviews((prev) =>
+        prev.map((r) => (r.id === commentId ? { ...r, ...updated } : r))
+      );
+    }
+  };
+
+  const handleDeleteReview = async (id: string) => {
     const { error } = await supabase.from("comments").delete().eq("id", id);
     if (!error) {
-      setComments((prev) => prev.filter((item) => item.id !== id));
+      setReviews((prev) => prev.filter((item) => item.id !== id));
     }
   };
 
@@ -282,8 +327,8 @@ export default function ProfilePage() {
           </div>
           <div className="h-8 w-px bg-zinc-800" />
           <div className="text-center">
-            <p className="text-2xl font-bold text-white">{comments.length}</p>
-            <p className="text-xs text-zinc-400">Yorum</p>
+            <p className="text-2xl font-bold text-white">{reviews.length}</p>
+            <p className="text-xs text-zinc-400">İnceleme</p>
           </div>
         </div>
       </div>
@@ -308,7 +353,7 @@ export default function ProfilePage() {
               : "border-transparent text-zinc-400 hover:text-zinc-200"
           }`}
         >
-          Yorumlarım ({comments.length})
+          İncelemelerim ({reviews.length})
         </button>
         <button
           onClick={() => setActiveTab("friends")}
@@ -381,67 +426,39 @@ export default function ProfilePage() {
         </>
       )}
 
-      {/* Sekme 2: Yorumlarım */}
+      {/* Sekme 2: İncelemelerim */}
       {activeTab === "comments" && (
-        <>
-          {comments.length === 0 ? (
+        <div className="max-w-4xl">
+          {reviews.length === 0 ? (
             <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-12 text-center">
               <p className="text-neutral-300 text-lg mb-2">
-                Henüz hiç yorum yapmamışsın.
+                Henüz hiç inceleme yazmamışsın.
               </p>
               <p className="text-neutral-500 text-sm">
-                İzlediğin filmlerin detay sayfasına girip puan verebilir ve yorum yazabilirsin.
+                İzlediğin filmlerin detay sayfasına girip izleme tarihini seçerek inceleme yazabilirsin.
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              {comments.map((comment) => (
-                <div
-                  key={comment.id}
-                  className="bg-zinc-900/70 p-5 rounded-xl border border-zinc-800"
-                >
-                  <div className="flex items-center justify-between gap-4 mb-3">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <Link
-                        href={`/movie/${comment.movie_id}`}
-                        className="text-sm font-semibold text-amber-400 hover:underline"
-                      >
-                        {comment.movie_title || `Film #${comment.movie_id}`} →
-                      </Link>
-                      {comment.rating && (
-                        <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-                          ★ {comment.rating}/10
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-xs text-zinc-500">
-                        {new Date(comment.created_at).toLocaleDateString("tr-TR")}
-                      </span>
-                      <button
-                        onClick={() => handleDeleteComment(comment.id)}
-                        className="text-xs text-red-400 hover:underline cursor-pointer"
-                      >
-                        Sil
-                      </button>
-                    </div>
-                  </div>
-
-                  <p className="text-zinc-300 text-sm leading-relaxed whitespace-pre-line">
-                    {comment.content}
-                  </p>
-                </div>
+            <div>
+              {reviews.map((review) => (
+                <ReviewCard
+                  key={review.id}
+                  review={review}
+                  currentUserId={userId}
+                  showAuthor={false}
+                  onToggleLike={handleToggleLike}
+                  onUpdate={handleUpdateReview}
+                  onDelete={handleDeleteReview}
+                />
               ))}
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* Sekme 3: Arkadaşlarım */}
       {activeTab === "friends" && (
         <div className="space-y-8">
-          {/* Gelen Arkadaşlık İstekleri */}
           {incomingRequests.length > 0 && (
             <div>
               <h2 className="text-sm uppercase tracking-wider text-amber-400 font-semibold mb-3">
@@ -492,7 +509,6 @@ export default function ProfilePage() {
             </div>
           )}
 
-          {/* Mevcut Arkadaşlar */}
           <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm uppercase tracking-wider text-zinc-400 font-semibold">
@@ -558,7 +574,6 @@ export default function ProfilePage() {
             )}
           </div>
 
-          {/* Gönderilen Bekleyen İstekler */}
           {sentRequests.length > 0 && (
             <div>
               <h2 className="text-sm uppercase tracking-wider text-zinc-500 font-semibold mb-3">

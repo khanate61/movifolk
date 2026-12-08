@@ -180,14 +180,12 @@ export default function ReviewCard({
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(review.content);
   const [editRating, setEditRating] = useState(review.rating || 8);
-  const [editWatchedDate, setEditWatchedDate] = useState(
-    review.watched_date || ""
-  );
   const [savingEdit, setSavingEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const poster = review.poster_path || fallbackPosterPath || null;
   const year = review.release_year || fallbackReleaseYear || null;
+  const watchedLabelDate = review.watched_date || review.created_at || null;
   const isOwner = Boolean(currentUserId && currentUserId === review.user_id);
   const isLikedByMe = Boolean(
     currentUserId && review.likes.some((l) => l.user_id === currentUserId)
@@ -205,7 +203,7 @@ export default function ReviewCard({
     await onUpdate(review.id, {
       content: editContent.trim(),
       rating: editRating,
-      watched_date: editWatchedDate || null,
+      watched_date: review.watched_date || null,
     });
     setSavingEdit(false);
     setIsEditing(false);
@@ -222,7 +220,6 @@ export default function ReviewCard({
             onClick={() => {
               setEditContent(review.content);
               setEditRating(review.rating || 8);
-              setEditWatchedDate(review.watched_date || "");
               setIsEditing(true);
               setConfirmDelete(false);
             }}
@@ -265,22 +262,7 @@ export default function ReviewCard({
 
   const renderEditForm = () => (
     <div className="mt-3 space-y-3 bg-zinc-900/90 p-4 rounded-xl border border-zinc-800">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <StarRatingInput
-          value={editRating}
-          onChange={setEditRating}
-          size="sm"
-        />
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-zinc-400">İzleme Tarihi:</label>
-          <input
-            type="date"
-            value={editWatchedDate}
-            onChange={(e) => setEditWatchedDate(e.target.value)}
-            className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500"
-          />
-        </div>
-      </div>
+      <StarRatingInput value={editRating} onChange={setEditRating} size="sm" />
 
       <textarea
         value={editContent}
@@ -437,9 +419,9 @@ export default function ReviewCard({
 
                 {review.rating && <VisualFiveStars rating={review.rating} />}
 
-                {review.watched_date && (
+                {watchedLabelDate && (
                   <span className="text-xs text-zinc-500 ml-0.5">
-                    - İzlendi {formatTurkishShortDate(review.watched_date)}
+                    • İzlendi {formatTurkishShortDate(watchedLabelDate)}
                   </span>
                 )}
               </div>
@@ -524,11 +506,11 @@ export default function ReviewCard({
                 </div>
               )}
 
-              {review.watched_date && (
+              {watchedLabelDate && (
                 <span className="text-zinc-400">
                   İzlendi{" "}
                   <span className="text-zinc-300 font-medium">
-                    {formatTurkishShortDate(review.watched_date)}
+                    {formatTurkishShortDate(watchedLabelDate)}
                   </span>
                 </span>
               )}

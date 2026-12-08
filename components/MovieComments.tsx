@@ -22,12 +22,9 @@ export default function MovieComments({
   posterPath = null,
   releaseYear = null,
 }: MovieCommentsProps) {
-  const todayStr = new Date().toISOString().split("T")[0];
-
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [content, setContent] = useState("");
   const [rating, setRating] = useState<number>(8);
-  const [watchedDate, setWatchedDate] = useState<string>(todayStr);
   const [userId, setUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
   const [loading, setLoading] = useState(true);
@@ -95,7 +92,7 @@ export default function MovieComments({
         movie_title: c.movie_title || movieTitle,
         poster_path: c.poster_path || posterPath,
         release_year: c.release_year || releaseYear,
-        watched_date: c.watched_date || null,
+        watched_date: c.watched_date || c.created_at || null,
         content: c.content,
         rating: c.rating,
         created_at: c.created_at,
@@ -132,13 +129,15 @@ export default function MovieComments({
     setSubmitting(true);
     setErrorMsg(null);
 
+    const todayStr = new Date().toISOString().split("T")[0];
+
     const { error } = await supabase.from("comments").insert({
       user_id: userId,
       movie_id: movieId,
       movie_title: movieTitle,
       poster_path: posterPath,
       release_year: releaseYear,
-      watched_date: watchedDate || null,
+      watched_date: todayStr,
       content: content.trim(),
       rating,
     });
@@ -147,7 +146,6 @@ export default function MovieComments({
       setErrorMsg("Yorum gönderilemedi: " + error.message);
     } else {
       setContent("");
-      setWatchedDate(todayStr);
       await fetchCommentsAndLikes();
     }
 
@@ -194,12 +192,19 @@ export default function MovieComments({
   ) => {
     const { error } = await supabase
       .from("comments")
-      .update(updated)
+      .update({
+        content: updated.content,
+        rating: updated.rating,
+      })
       .eq("id", commentId);
 
     if (!error) {
       setReviews((prev) =>
-        prev.map((r) => (r.id === commentId ? { ...r, ...updated } : r))
+        prev.map((r) =>
+          r.id === commentId
+            ? { ...r, content: updated.content, rating: updated.rating }
+            : r
+        )
       );
     }
   };
@@ -281,26 +286,11 @@ export default function MovieComments({
           onSubmit={handleSubmit}
           className="bg-zinc-900/70 p-6 rounded-2xl border border-zinc-800/90 shadow-lg mb-10"
         >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-            <div>
-              <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
-                Filme Puanın
-              </label>
-              <StarRatingInput value={rating} onChange={setRating} />
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
-                İzleme Tarihi
-              </label>
-              <input
-                type="date"
-                value={watchedDate}
-                max={todayStr}
-                onChange={(e) => setWatchedDate(e.target.value)}
-                className="bg-neutral-950 border border-neutral-800 focus:border-amber-500/60 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none"
-              />
-            </div>
+          <div className="mb-4">
+            <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
+              Filme Puanın
+            </label>
+            <StarRatingInput value={rating} onChange={setRating} />
           </div>
 
           <div className="relative">
@@ -330,7 +320,7 @@ export default function MovieComments({
               disabled={submitting || !content.trim()}
               className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-amber-500/10"
             >
-              {submitting ? "Paylaşılıyor..." : "İİncelemeyi Paylaşş"}
+              {submitting ? "Paylaşılıyor..." : "İncelemeyi Paylaş"}
             </button>
           </div>
         </form>
@@ -340,7 +330,7 @@ export default function MovieComments({
             Bu filmi izledin mi?
           </p>
           <p className="text-neutral-400 text-sm mb-4">
-            İzleme tarihini kaydetmek, puan vermek ve yorumları beğenmek için giriş yap.
+            Puan vermek ve yorumları beğenmek için giriş yap.
           </p>
           <Link
             href="/login"

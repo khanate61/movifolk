@@ -24,6 +24,11 @@ interface FriendshipRelation {
   status: "pending" | "accepted";
 }
 
+interface PublicFriendItem {
+  id: string;
+  username: string;
+}
+
 export default function PublicUserProfilePage() {
   const params = useParams();
   const rawUsername =
@@ -31,9 +36,9 @@ export default function PublicUserProfilePage() {
       ? decodeURIComponent(params.username)
       : "";
 
-  const [activeTab, setActiveTab] = useState<"comments" | "watchlist">(
-    "comments"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "comments" | "watchlist" | "friends"
+  >("comments");
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
   const [profile, setProfile] = useState<{
@@ -43,7 +48,7 @@ export default function PublicUserProfilePage() {
   const [isOwnProfile, setIsOwnProfile] = useState(false);
 
   const [friendship, setFriendship] = useState<FriendshipRelation | null>(null);
-  const [friendsCount, setFriendsCount] = useState(0);
+  const [friendsList, setFriendsList] = useState<PublicFriendItem[]>([]);
   const [friendActionLoading, setFriendActionLoading] = useState(false);
   const [confirmUnfriend, setConfirmUnfriend] = useState(false);
 
@@ -117,9 +122,6 @@ export default function PublicUserProfilePage() {
       ]);
 
       const allFriendships = (friendshipsData || []) as FriendshipRelation[];
-      setFriendsCount(
-        allFriendships.filter((f) => f.status === "accepted").length
-      );
 
       if (loggedUserId && loggedUserId !== profileData.id) {
         const relation =
@@ -131,6 +133,35 @@ export default function PublicUserProfilePage() {
                 f.receiver_id === loggedUserId)
           ) || null;
         setFriendship(relation);
+      }
+
+      const acceptedRelations = allFriendships.filter(
+        (f) => f.status === "accepted"
+      );
+      if (acceptedRelations.length > 0) {
+        const friendIds = Array.from(
+          new Set(
+            acceptedRelations.map((f) =>
+              f.requester_id === profileData.id ? f.receiver_id : f.requester_id
+            )
+          )
+        );
+
+        const { data: friendProfiles } = await supabase
+          .from("profiles")
+          .select("id, username")
+          .in("id", friendIds);
+
+        const mappedFriends: PublicFriendItem[] = (friendProfiles || [])
+          .filter((p: any) => p.username)
+          .map((p: any) => ({
+            id: p.id,
+            username: p.username,
+          }));
+
+        setFriendsList(mappedFriends);
+      } else {
+        setFriendsList([]);
       }
 
       const loadedWatchlist = watchlistData || [];
@@ -262,7 +293,13 @@ export default function PublicUserProfilePage() {
 
     if (!error) {
       setFriendship({ ...friendship, status: "accepted" });
-      setFriendsCount((prev) => prev + 1);
+      if (currentUserId) {
+        setFriendsList((prev) =>
+          prev.some((f) => f.id === currentUserId)
+            ? prev
+            : [...prev, { id: currentUserId, username: currentUsername }]
+        );
+      }
     }
     setFriendActionLoading(false);
   };
@@ -280,8 +317,8 @@ export default function PublicUserProfilePage() {
     if (!error) {
       setFriendship(null);
       setConfirmUnfriend(false);
-      if (wasAccepted) {
-        setFriendsCount((prev) => Math.max(0, prev - 1));
+      if (wasAccepted && currentUserId) {
+        setFriendsList((prev) => prev.filter((f) => f.id !== currentUserId));
       }
     }
     setFriendActionLoading(false);
@@ -430,22 +467,38 @@ export default function PublicUserProfilePage() {
         </div>
 
         <div className="flex items-center gap-5 sm:gap-6 border-t lg:border-t-0 pt-4 lg:pt-0 border-zinc-800 flex-wrap">
-          <div className="text-center">
-            <p className="text-2xl font-bold text-white">{friendsCount}</p>
+          <button
+            type="button"
+            onClick={() => setActiveTab("friends")}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-2xl font-bold text-white group-hover:text-amber-400 transition-colors">
+              {friendsList.length}
+            </p>
             <p className="text-xs text-zinc-400">Arkadaş</p>
-          </div>
+          </button>
           <div className="h-8 w-px bg-zinc-800" />
-          <div className="text-center">
-            <p className="text-2xl font-bold text-amber-400">
+          <button
+            type="button"
+            onClick={() => setActiveTab("watchlist")}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-2xl font-bold text-amber-400 group-hover:text-amber-300 transition-colors">
               {watchlist.length}
             </p>
             <p className="text-xs text-zinc-400">İzleme Listesi</p>
-          </div>
+          </button>
           <div className="h-8 w-px bg-zinc-800" />
-          <div className="text-center">
-            <p className="text-2xl font-bold text-white">{reviews.length}</p>
+          <button
+            type="button"
+            onClick={() => setActiveTab("comments")}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-2xl font-bold text-white group-hover:text-amber-400 transition-colors">
+              {reviews.length}
+            </p>
             <p className="text-xs text-zinc-400">İnceleme</p>
-          </div>
+          </button>
           {averageGivenRating && (
             <>
               <div className="h-8 w-px bg-zinc-800" />
@@ -461,10 +514,10 @@ export default function PublicUserProfilePage() {
       </div>
 
       {/* Sekmeler */}
-      <div className="flex items-center gap-2 border-b border-zinc-800 mb-8">
+      <div className="flex items-center gap-2 border-b border-zinc-800 mb-8 overflow-x-auto">
         <button
           onClick={() => setActiveTab("comments")}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition cursor-pointer ${
+          className={`px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition cursor-pointer ${
             activeTab === "comments"
               ? "border-amber-500 text-amber-400"
               : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -474,13 +527,23 @@ export default function PublicUserProfilePage() {
         </button>
         <button
           onClick={() => setActiveTab("watchlist")}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition cursor-pointer ${
+          className={`px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition cursor-pointer ${
             activeTab === "watchlist"
               ? "border-amber-500 text-amber-400"
               : "border-transparent text-zinc-400 hover:text-zinc-200"
           }`}
         >
           İzleme Listesi ({watchlist.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("friends")}
+          className={`px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition cursor-pointer ${
+            activeTab === "friends"
+              ? "border-amber-500 text-amber-400"
+              : "border-transparent text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          Arkadaşları ({friendsList.length})
         </button>
       </div>
 
@@ -542,6 +605,44 @@ export default function PublicUserProfilePage() {
                   <h2 className="font-semibold text-sm text-neutral-200 truncate group-hover:text-amber-400 transition-colors">
                     {item.movie_title}
                   </h2>
+                </Link>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Arkadaşları */}
+      {activeTab === "friends" && (
+        <>
+          {friendsList.length === 0 ? (
+            <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-12 text-center">
+              <p className="text-neutral-400 text-sm">
+                @{profile.username} henüz kimseyle arkadaş olmamış.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {friendsList.map((friend) => (
+                <Link
+                  key={friend.id}
+                  href={`/user/${encodeURIComponent(friend.username)}`}
+                  className="bg-zinc-900/70 hover:bg-zinc-900 border border-zinc-800 hover:border-amber-500/40 p-4 rounded-2xl flex items-center justify-between gap-3 transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center text-base font-bold uppercase shrink-0">
+                      {friend.username.charAt(0)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-white truncate group-hover:text-amber-400 transition-colors">
+                        @{friend.username}
+                      </p>
+                      <p className="text-xs text-zinc-500">Movifolk Üyesi</p>
+                    </div>
+                  </div>
+                  <span className="text-xs text-zinc-500 group-hover:text-amber-400 transition-colors shrink-0">
+                    Profil →
+                  </span>
                 </Link>
               ))}
             </div>

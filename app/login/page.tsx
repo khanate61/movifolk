@@ -1,18 +1,104 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../utils/supabase/client";
 
+const RESERVED_USERNAMES = [
+  "admin",
+  "movifolk",
+  "moderator",
+  "destek",
+  "support",
+  "system",
+  "root",
+  "kullanici",
+  "profile",
+  "login",
+];
+
+type UsernameStatus = "idle" | "checking" | "available" | "taken" | "invalid";
+
 export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);
+  const [username, setUsername] = useState("");
+  const [usernameStatus, setUsernameStatus] = useState<UsernameStatus>("idle");
+  const [usernameHint, setUsernameHint] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    type: "error" | "success";
+    text: string;
+  } | null>(null);
 
   const router = useRouter();
   const supabase = createClient();
+
+  // Kayıt modundayken kullanıcı adını canlı kontrol et
+  useEffect(() => {
+    if (isLogin) return;
+
+    if (!username) {
+      setUsernameStatus("idle");
+      setUsernameHint("");
+      return;
+    }
+
+    if (username.length < 3) {
+      setUsernameStatus("invalid");
+      setUsernameHint("En az 3 karakter olmalı.");
+      return;
+    }
+
+    if (RESERVED_USERNAMES.includes(username)) {
+      setUsernameStatus("invalid");
+      setUsernameHint("Bu kullanıcı adı sistem tarafından ayrılmış.");
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus("checking");
+    setUsernameHint("Kontrol ediliyor...");
+
+    const timer = setTimeout(async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id")
+        .ilike("username", username)
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (error) {
+        setUsernameStatus("idle");
+        setUsernameHint("");
+        return;
+      }
+
+      if (data) {
+        setUsernameStatus("taken");
+        setUsernameHint("Bu kullanıcı adı zaten alınmış.");
+      } else {
+        setUsernameStatus("available");
+        setUsernameHint("Bu kullanıcı adı müsait!");
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [username, isLogin]);
+
+  const handleUsernameChange = (value: string) => {
+    // Sadece küçük harf, rakam, alt tire ve noktaya izin ver (maks. 20 karakter)
+    const sanitized = value
+      .toLowerCase()
+      .replace(/[^a-z0-9_.]/g, "")
+      .slice(0, 20);
+    setUsername(sanitized);
+  };
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,26 +112,70 @@ export default function LoginPage() {
       });
 
       if (error) {
-        setMessage({ type: "error", text: "Giriş başarısız: " + error.message });
+        setMessage({
+          type: "error",
+          text: "Giriş başarısız: " + error.message,
+        });
       } else {
         router.push("/");
         router.refresh();
       }
     } else {
+      if (username.length < 3 || RESERVED_USERNAMES.includes(username)) {
+        setMessage({
+          type: "error",
+          text: "Lütfen geçerli bir kullanıcı adı belirle (en az 3 karakter).",
+        });
+        setLoading(false);
+        return;
+      }
+
+      // Kullanıcı hızlıca Enter'a bastıysa son bir kez veritabanından doğrula
+      const { data: existingUser } = await supabase
+        .from("profiles")
+        .select("id")
+        .ilike("username", username)
+        .maybeSingle();
+
+      if (existingUser) {
+        setUsernameStatus("taken");
+        setUsernameHint("Bu kullanıcı adı zaten alınmış.");
+        setMessage({
+          type: "error",
+          text: `@${username} kullanıcı adı alınmış. Lütfen farklı bir kullanıcı adı seç.`,
+        });
+        setLoading(false);
+        return;
+      }
+
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
+        options: {
+          data: {
+            username,
+          },
+        },
       });
 
       if (error) {
-        setMessage({ type: "error", text: "Kayıt başarısız: " + error.message });
+        const isDuplicateError =
+          error.message.toLowerCase().includes("database error") ||
+          error.message.toLowerCase().includes("unique");
+
+        setMessage({
+          type: "error",
+          text: isDuplicateError
+            ? "Bu kullanıcı adı az önce başka biri tarafından alındı. Lütfen farklı bir kullanıcı adı seç."
+            : "Kayıt başarısız: " + error.message,
+        });
       } else if (data.session) {
         router.push("/");
         router.refresh();
       } else {
         setMessage({
           type: "success",
-          text: "Kayıt başarılı! E-posta kutuna gelen onay bağlantısına tıkladıktan sonra giriş yapabilirsin.",
+          text: `Kayıt başarılı (@${username})! E-posta kutuna gelen onay bağlantısına tıkladıktan sonra giriş yapabilirsin.`,
         });
       }
     }
@@ -85,6 +215,60 @@ export default function LoginPage() {
         )}
 
         <form onSubmit={handleAuth} className="space-y-4">
+          {!isLogin && (
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1">
+                Kullanıcı Adı
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 text-sm font-medium">
+                  @
+                </span>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={20}
+                  value={username}
+                  onChange={(e) => handleUsernameChange(e.target.value)}
+                  placeholder="kullanici_adi"
+                  className={`w-full pl-8 pr-4 py-2.5 rounded-lg bg-zinc-950 border text-white focus:outline-none transition-colors ${
+                    usernameStatus === "available"
+                      ? "border-emerald-500/70 focus:border-emerald-500"
+                      : usernameStatus === "taken" ||
+                        usernameStatus === "invalid"
+                      ? "border-rose-500/70 focus:border-rose-500"
+                      : "border-zinc-800 focus:border-amber-500"
+                  }`}
+                />
+              </div>
+
+              <div className="flex items-center justify-between mt-1.5 min-h-[18px]">
+                {usernameHint ? (
+                  <p
+                    className={`text-xs ${
+                      usernameStatus === "available"
+                        ? "text-emerald-400"
+                        : usernameStatus === "taken" ||
+                          usernameStatus === "invalid"
+                        ? "text-rose-400"
+                        : "text-zinc-400"
+                    }`}
+                  >
+                    {usernameHint}
+                  </p>
+                ) : (
+                  <p className="text-xs text-zinc-500">
+                    Küçük harf, rakam, _ ve . kullanabilirsin
+                  </p>
+                )}
+                <span className="text-[11px] text-zinc-600">
+                  {username.length}/20
+                </span>
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-sm text-zinc-300 mb-1">E-posta</label>
             <input
@@ -112,7 +296,13 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading ||
+              (!isLogin &&
+                (usernameStatus === "taken" ||
+                  usernameStatus === "invalid" ||
+                  usernameStatus === "checking"))
+            }
             className="w-full py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition disabled:opacity-50 cursor-pointer"
           >
             {loading ? "İşleniyor..." : isLogin ? "Giriş Yap" : "Kayıt Ol"}
@@ -126,6 +316,9 @@ export default function LoginPage() {
             onClick={() => {
               setIsLogin(!isLogin);
               setMessage(null);
+              setUsername("");
+              setUsernameStatus("idle");
+              setUsernameHint("");
             }}
             className="text-amber-400 hover:underline font-medium cursor-pointer"
           >

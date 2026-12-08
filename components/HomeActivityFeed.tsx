@@ -304,7 +304,6 @@ export default function HomeActivityFeed() {
           <span className="font-semibold text-zinc-100">
             {username || "sinemasever"}
           </span>
-          . Arkadaşlarının ve Movifolk topluluğunun son aktiviteleri aşağıda.
         </p>
       )}
 

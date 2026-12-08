@@ -22,6 +22,13 @@ interface UserCommentItem {
   created_at: string;
 }
 
+interface FriendshipRelation {
+  id: string;
+  requester_id: string;
+  receiver_id: string;
+  status: "pending" | "accepted";
+}
+
 export default function PublicUserProfilePage() {
   const params = useParams();
   const rawUsername =
@@ -32,11 +39,18 @@ export default function PublicUserProfilePage() {
   const [activeTab, setActiveTab] = useState<"watchlist" | "comments">(
     "watchlist"
   );
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<{
     id: string;
     username: string;
   } | null>(null);
   const [isOwnProfile, setIsOwnProfile] = useState(false);
+
+  const [friendship, setFriendship] = useState<FriendshipRelation | null>(null);
+  const [friendsCount, setFriendsCount] = useState(0);
+  const [friendActionLoading, setFriendActionLoading] = useState(false);
+  const [confirmUnfriend, setConfirmUnfriend] = useState(false);
+
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [comments, setComments] = useState<UserCommentItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,22 +81,50 @@ export default function PublicUserProfilePage() {
         return;
       }
 
+      const loggedUserId = authData.user?.id ?? null;
+      setCurrentUserId(loggedUserId);
       setProfile({ id: profileData.id, username: profileData.username });
-      setIsOwnProfile(authData.user?.id === profileData.id);
+      setIsOwnProfile(loggedUserId === profileData.id);
 
-      const [{ data: watchlistData }, { data: commentsData }] =
-        await Promise.all([
-          supabase
-            .from("watchlist")
-            .select("id, movie_id, movie_title, poster_path, created_at")
-            .eq("user_id", profileData.id)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("comments")
-            .select("id, movie_id, movie_title, content, rating, created_at")
-            .eq("user_id", profileData.id)
-            .order("created_at", { ascending: false }),
-        ]);
+      const [
+        { data: watchlistData },
+        { data: commentsData },
+        { data: friendshipsData },
+      ] = await Promise.all([
+        supabase
+          .from("watchlist")
+          .select("id, movie_id, movie_title, poster_path, created_at")
+          .eq("user_id", profileData.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("comments")
+          .select("id, movie_id, movie_title, content, rating, created_at")
+          .eq("user_id", profileData.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("friendships")
+          .select("id, requester_id, receiver_id, status")
+          .or(
+            `requester_id.eq.${profileData.id},receiver_id.eq.${profileData.id}`
+          ),
+      ]);
+
+      const allFriendships = (friendshipsData || []) as FriendshipRelation[];
+      setFriendsCount(
+        allFriendships.filter((f) => f.status === "accepted").length
+      );
+
+      if (loggedUserId && loggedUserId !== profileData.id) {
+        const relation =
+          allFriendships.find(
+            (f) =>
+              (f.requester_id === loggedUserId &&
+                f.receiver_id === profileData.id) ||
+              (f.requester_id === profileData.id &&
+                f.receiver_id === loggedUserId)
+          ) || null;
+        setFriendship(relation);
+      }
 
       const loadedWatchlist = watchlistData || [];
       let loadedComments = commentsData || [];
@@ -132,6 +174,62 @@ export default function PublicUserProfilePage() {
     loadUserProfile();
   }, [rawUsername]);
 
+  const handleSendFriendRequest = async () => {
+    if (!currentUserId || !profile || friendActionLoading) return;
+    setFriendActionLoading(true);
+
+    const { data, error } = await supabase
+      .from("friendships")
+      .insert({
+        requester_id: currentUserId,
+        receiver_id: profile.id,
+        status: "pending",
+      })
+      .select("id, requester_id, receiver_id, status")
+      .single();
+
+    if (!error && data) {
+      setFriendship(data as FriendshipRelation);
+    }
+    setFriendActionLoading(false);
+  };
+
+  const handleAcceptFriendRequest = async () => {
+    if (!friendship || friendActionLoading) return;
+    setFriendActionLoading(true);
+
+    const { error } = await supabase
+      .from("friendships")
+      .update({ status: "accepted" })
+      .eq("id", friendship.id);
+
+    if (!error) {
+      setFriendship({ ...friendship, status: "accepted" });
+      setFriendsCount((prev) => prev + 1);
+    }
+    setFriendActionLoading(false);
+  };
+
+  const handleRemoveFriendship = async () => {
+    if (!friendship || friendActionLoading) return;
+    setFriendActionLoading(true);
+
+    const wasAccepted = friendship.status === "accepted";
+    const { error } = await supabase
+      .from("friendships")
+      .delete()
+      .eq("id", friendship.id);
+
+    if (!error) {
+      setFriendship(null);
+      setConfirmUnfriend(false);
+      if (wasAccepted) {
+        setFriendsCount((prev) => Math.max(0, prev - 1));
+      }
+    }
+    setFriendActionLoading(false);
+  };
+
   if (loading) {
     return (
       <main className="min-h-screen bg-neutral-950 text-white p-8 max-w-6xl mx-auto">
@@ -176,7 +274,7 @@ export default function PublicUserProfilePage() {
       </Link>
 
       {/* Kullanıcı Üst Kartı */}
-      <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-6 md:p-8 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+      <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-6 md:p-8 mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-2xl bg-amber-500 text-zinc-950 flex items-center justify-center text-2xl font-bold uppercase shrink-0">
             {profile.username.charAt(0)}
@@ -186,20 +284,100 @@ export default function PublicUserProfilePage() {
               <h1 className="text-2xl font-bold text-white">
                 @{profile.username}
               </h1>
-              {isOwnProfile && (
+
+              {isOwnProfile ? (
                 <Link
                   href="/profile"
-                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-amber-400 px-3 py-1 rounded-lg transition"
+                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-amber-400 px-3 py-1.5 rounded-lg font-medium transition"
                 >
                   Kendi Profilimi Yönet →
                 </Link>
+              ) : !currentUserId ? (
+                <Link
+                  href="/login"
+                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3.5 py-1.5 rounded-lg font-medium transition"
+                >
+                  Arkadaş Eklemek İçin Giriş Yap
+                </Link>
+              ) : !friendship ? (
+                <button
+                  type="button"
+                  disabled={friendActionLoading}
+                  onClick={handleSendFriendRequest}
+                  className="text-xs bg-amber-500 hover:bg-amber-400 text-zinc-950 px-4 py-1.5 rounded-lg font-semibold transition disabled:opacity-50 cursor-pointer"
+                >
+                  {friendActionLoading ? "Gönderiliyor..." : "+ Arkadaş Ekle"}
+                </button>
+              ) : friendship.status === "pending" &&
+                friendship.requester_id === currentUserId ? (
+                <button
+                  type="button"
+                  disabled={friendActionLoading}
+                  onClick={handleRemoveFriendship}
+                  className="text-xs bg-zinc-800 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 border border-zinc-700 hover:border-rose-500/30 px-3.5 py-1.5 rounded-lg font-medium transition disabled:opacity-50 cursor-pointer"
+                >
+                  {friendActionLoading
+                    ? "İptal ediliyor..."
+                    : "İstek Gönderildi • İptal Et"}
+                </button>
+              ) : friendship.status === "pending" &&
+                friendship.receiver_id === currentUserId ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={friendActionLoading}
+                    onClick={handleAcceptFriendRequest}
+                    className="text-xs bg-emerald-500 hover:bg-emerald-400 text-zinc-950 px-3.5 py-1.5 rounded-lg font-semibold transition disabled:opacity-50 cursor-pointer"
+                  >
+                    İsteği Kabul Et
+                  </button>
+                  <button
+                    type="button"
+                    disabled={friendActionLoading}
+                    onClick={handleRemoveFriendship}
+                    className="text-xs bg-zinc-800 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 px-3 py-1.5 rounded-lg font-medium transition disabled:opacity-50 cursor-pointer"
+                  >
+                    Reddet
+                  </button>
+                </div>
+              ) : confirmUnfriend ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={friendActionLoading}
+                    onClick={handleRemoveFriendship}
+                    className="text-xs bg-rose-500/20 text-rose-400 border border-rose-500/30 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer"
+                  >
+                    Çıkarmayı Onayla
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUnfriend(false)}
+                    className="text-xs text-zinc-400 hover:text-white px-2 py-1.5 cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmUnfriend(true)}
+                  className="text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-rose-500/15 hover:text-rose-400 hover:border-rose-500/30 px-3.5 py-1.5 rounded-lg font-semibold transition cursor-pointer"
+                >
+                  ✓ Arkadaşsınız
+                </button>
               )}
             </div>
             <p className="text-sm text-zinc-400 mt-1">Movifolk Üyesi</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-6 border-t sm:border-t-0 pt-4 sm:pt-0 border-zinc-800">
+        <div className="flex items-center gap-5 sm:gap-6 border-t lg:border-t-0 pt-4 lg:pt-0 border-zinc-800 flex-wrap">
+          <div className="text-center">
+            <p className="text-2xl font-bold text-white">{friendsCount}</p>
+            <p className="text-xs text-zinc-400">Arkadaş</p>
+          </div>
+          <div className="h-8 w-px bg-zinc-800" />
           <div className="text-center">
             <p className="text-2xl font-bold text-amber-400">
               {watchlist.length}

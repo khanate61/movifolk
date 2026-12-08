@@ -1,4 +1,4 @@
-import { getTrendingMovies } from "@/lib/tmdb";
+﻿import { getTrendingMovies } from "@/lib/tmdb";
 import Image from "next/image";
 import Link from "next/link";
 import HomeActivityFeed from "@/components/HomeActivityFeed";
@@ -57,7 +57,7 @@ export default async function Home({
   const genre = resolvedParams?.genre?.trim() || "";
 
   let movies: any[] = [];
-  let trendingHeading = "Günün Trend Filmleri";
+  let trendingHeading = "Gündemdeki Filmler";
 
   if (query) {
     movies = await searchMovies(query);

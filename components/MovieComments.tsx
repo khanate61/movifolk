@@ -37,7 +37,7 @@ export default function MovieComments({
     "newest" | "popular" | "highest" | "lowest"
   >("newest");
 
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const fetchCommentsAndLikes = async () => {
     const { data: commentsData } = await supabase
@@ -123,7 +123,7 @@ export default function MovieComments({
       }
     });
     fetchCommentsAndLikes();
-  }, [movieId]);
+  }, [movieId, supabase]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +144,7 @@ export default function MovieComments({
     });
 
     if (error) {
-      setErrorMsg("Yorum gÃ¶nderilemedi: " + error.message);
+      setErrorMsg("Yorum gönderilemedi: " + error.message);
     } else {
       setContent("");
       setWatchedDate(todayStr);
@@ -246,7 +246,7 @@ export default function MovieComments({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div className="flex items-center gap-3">
           <h2 className="text-2xl font-bold text-neutral-100">
-            Topluluk Ä°ncelemeleri
+            Topluluk İncelemeleri
           </h2>
           <span className="text-xs font-semibold bg-neutral-800 text-neutral-300 px-2.5 py-1 rounded-full">
             {reviews.length}
@@ -255,11 +255,11 @@ export default function MovieComments({
 
         <div className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 px-4 py-2.5 rounded-2xl self-start sm:self-auto">
           <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center font-bold">
-            â˜…
+            ★
           </div>
           <div>
             <p className="text-[11px] uppercase tracking-wider text-zinc-400 font-medium">
-              Movifolk PuanÄ±
+              Movifolk Puanı
             </p>
             {averageRating ? (
               <p className="text-sm font-bold text-white">
@@ -270,7 +270,7 @@ export default function MovieComments({
                 </span>
               </p>
             ) : (
-              <p className="text-xs text-zinc-400">Ä°lk puanÄ± sen ver</p>
+              <p className="text-xs text-zinc-400">İlk puanı sen ver</p>
             )}
           </div>
         </div>
@@ -284,14 +284,14 @@ export default function MovieComments({
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
             <div>
               <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
-                Filme PuanÄ±n
+                Filme Puanın
               </label>
               <StarRatingInput value={rating} onChange={setRating} />
             </div>
 
             <div>
               <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
-                Ä°zleme Tarihi
+                İzleme Tarihi
               </label>
               <input
                 type="date"
@@ -307,7 +307,7 @@ export default function MovieComments({
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value.slice(0, 1000))}
-              placeholder={`${movieTitle} hakkÄ±nda dÃ¼ÅŸÃ¼ncelerini paylaÅŸ...`}
+              placeholder={`${movieTitle} hakkında düşüncelerini paylaş...`}
               required
               className="w-full bg-neutral-950/90 p-4 rounded-xl text-sm text-white placeholder-neutral-500 resize-none border border-neutral-800 focus:outline-none focus:border-amber-500/60 transition-colors"
               rows={3}
@@ -323,14 +323,14 @@ export default function MovieComments({
 
           <div className="flex items-center justify-between mt-4">
             <p className="text-xs text-neutral-500">
-              Ä°ncelemen profilinde ve film sayfasÄ±nda yayÄ±nlanÄ±r.
+              İncelemen profilinde ve film sayfasında yayınlanır.
             </p>
             <button
               type="submit"
               disabled={submitting || !content.trim()}
               className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-amber-500/10"
             >
-              {submitting ? "PaylaÅŸÄ±lÄ±yor..." : "Ä°ncelemeyi PaylaÅŸ"}
+              {submitting ? "Paylaşılıyor..." : "İncelemeyi Paylaş"}
             </button>
           </div>
         </form>
@@ -340,29 +340,29 @@ export default function MovieComments({
             Bu filmi izledin mi?
           </p>
           <p className="text-neutral-400 text-sm mb-4">
-            Ä°zleme tarihini kaydetmek, puan vermek ve yorumlarÄ± beÄŸenmek iÃ§in giriÅŸ yap.
+            İzleme tarihini kaydetmek, puan vermek ve yorumları beğenmek için giriş yap.
           </p>
           <Link
             href="/login"
             className="inline-block bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors"
           >
-            GiriÅŸ Yap
+            Giriş Yap
           </Link>
         </div>
       )}
 
       <div className="flex items-center justify-between pb-3 border-b border-zinc-800 mb-1 flex-wrap gap-2">
         <span className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">
-          {sortBy === "popular" ? "PopÃ¼ler Ä°ncelemeler" : "Son Ä°ncelemeler"}
+          {sortBy === "popular" ? "Popüler İncelemeler" : "Son İncelemeler"}
         </span>
 
         {reviews.length > 1 && (
           <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 overflow-x-auto">
             {[
               { id: "newest", label: "En Yeni" },
-              { id: "popular", label: "PopÃ¼ler" },
-              { id: "highest", label: "En YÃ¼ksek Puan" },
-              { id: "lowest", label: "En DÃ¼ÅŸÃ¼k Puan" },
+              { id: "popular", label: "Popüler" },
+              { id: "highest", label: "En Yüksek Puan" },
+              { id: "lowest", label: "En Düşük Puan" },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -397,10 +397,10 @@ export default function MovieComments({
       ) : reviews.length === 0 ? (
         <div className="bg-zinc-900/30 border border-dashed border-zinc-800 rounded-2xl p-10 mt-4 text-center">
           <p className="text-neutral-300 font-medium mb-1">
-            HenÃ¼z inceleme yazÄ±lmamÄ±ÅŸ
+            Henüz inceleme yazılmamış
           </p>
           <p className="text-neutral-500 text-sm">
-            {movieTitle} iÃ§in ilk puanÄ± ve incelemeyi sen paylaÅŸabilirsin.
+            {movieTitle} için ilk puanı ve incelemeyi sen paylaşabilirsin.
           </p>
         </div>
       ) : (

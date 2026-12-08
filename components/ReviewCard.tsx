@@ -438,8 +438,8 @@ export default function ReviewCard({
                 {review.rating && <VisualFiveStars rating={review.rating} />}
 
                 {review.watched_date && (
-                  <span className="text-xs text-zinc-500">
-                    • İzlendi {formatTurkishShortDate(review.watched_date)}
+                  <span className="text-xs text-zinc-500 ml-0.5">
+                    - İzlendi {formatTurkishShortDate(review.watched_date)}
                   </span>
                 )}
               </div>

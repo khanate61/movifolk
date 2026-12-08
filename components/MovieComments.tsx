@@ -330,7 +330,7 @@ export default function MovieComments({
               disabled={submitting || !content.trim()}
               className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-amber-500/10"
             >
-              {submitting ? "Paylaşılıyor..." : "İncelemeyi Paylaş"}
+              {submitting ? "Paylaşılıyor..." : "İİncelemeyi Paylaşş"}
             </button>
           </div>
         </form>

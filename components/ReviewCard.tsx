@@ -24,10 +24,15 @@ export interface ReviewItem {
 }
 
 export const FIVE_STAR_LABELS: Record<number, string> = {
+  0.5: "Çok Kötü",
   1: "Zayıf",
+  1.5: "Zayıf+",
   2: "Ortalama",
+  2.5: "Ortalama+",
   3: "İyi",
+  3.5: "İyi+",
   4: "Çok İyi",
+  4.5: "Harika",
   5: "Başyapıt",
 };
 
@@ -44,6 +49,52 @@ export function formatFiveScale(score: number): string {
   return Number.isInteger(score) ? `${score}` : score.toFixed(1);
 }
 
+function StarShape({
+  fillType,
+  sizeClass,
+  clipId,
+}: {
+  fillType: "full" | "half" | "empty";
+  sizeClass: string;
+  clipId: string;
+}) {
+  if (fillType === "full") {
+    return (
+      <svg viewBox="0 0 24 24" fill="currentColor" className={sizeClass}>
+        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+      </svg>
+    );
+  }
+
+  if (fillType === "half") {
+    return (
+      <svg viewBox="0 0 24 24" className={sizeClass}>
+        <defs>
+          <clipPath id={clipId}>
+            <rect x="0" y="0" width="12" height="24" />
+          </clipPath>
+        </defs>
+        <path
+          d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
+          fill="currentColor"
+          className="text-neutral-700"
+        />
+        <path
+          d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
+          fill="currentColor"
+          clipPath={`url(#${clipId})`}
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={sizeClass}>
+      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+    </svg>
+  );
+}
+
 export function StarRatingInput({
   value,
   onChange,
@@ -53,36 +104,59 @@ export function StarRatingInput({
   onChange: (score: number) => void;
   size?: "sm" | "md";
 }) {
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hoveredFive, setHoveredFive] = useState<number | null>(null);
   const currentFive = toFiveScale(value) ?? 4;
-  const activeFive = hovered ?? currentFive;
+  const activeFive = hoveredFive ?? currentFive;
   const starSize = size === "sm" ? "w-5 h-5" : "w-6 h-6";
-  const labelKey = Math.max(1, Math.min(5, Math.round(activeFive)));
+
+  const calcScoreFromPointer = (
+    starIndex: number,
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const isLeftHalf = e.clientX - rect.left < rect.width / 2;
+    return isLeftHalf ? starIndex - 0.5 : starIndex;
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div
         className="flex items-center gap-1"
-        onMouseLeave={() => setHovered(null)}
+        onMouseLeave={() => setHoveredFive(null)}
       >
         {[1, 2, 3, 4, 5].map((star) => {
-          const isFilled = star <= activeFive;
+          let fillType: "full" | "half" | "empty" = "empty";
+          if (activeFive >= star) {
+            fillType = "full";
+          } else if (activeFive >= star - 0.5) {
+            fillType = "half";
+          }
+
           return (
             <button
               key={star}
               type="button"
-              onMouseEnter={() => setHovered(star)}
-              onClick={() => onChange(star * 2)}
-              aria-label={`${star} / 5 puan`}
+              onMouseMove={(e) => {
+                const nextFive = calcScoreFromPointer(star, e);
+                setHoveredFive(nextFive);
+              }}
+              onClick={(e) => {
+                const nextFive = calcScoreFromPointer(star, e);
+                setHoveredFive(nextFive);
+                onChange(Math.round(nextFive * 2));
+              }}
+              aria-label={`${formatFiveScale(activeFive)} / 5 puan`}
               className={`p-0.5 transition-transform duration-150 cursor-pointer ${
-                isFilled
+                fillType !== "empty"
                   ? "text-emerald-400 scale-105"
                   : "text-neutral-700 hover:text-neutral-500"
               }`}
             >
-              <svg viewBox="0 0 24 24" fill="currentColor" className={starSize}>
-                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-              </svg>
+              <StarShape
+                fillType={fillType}
+                sizeClass={starSize}
+                clipId={`rating-half-${size}-${star}`}
+              />
             </button>
           );
         })}
@@ -94,7 +168,7 @@ export function StarRatingInput({
         </span>
         <span className="text-neutral-500">•</span>
         <span className="text-neutral-300 font-medium">
-          {FIVE_STAR_LABELS[labelKey]}
+          {FIVE_STAR_LABELS[activeFive] || "İyi"}
         </span>
       </div>
     </div>
@@ -103,38 +177,30 @@ export function StarRatingInput({
 
 function VisualFiveStars({ rating }: { rating: number }) {
   const fiveScale = toFiveScale(rating) ?? 0;
-  const fullStars = Math.floor(fiveScale);
-  const hasHalf = fiveScale - fullStars >= 0.5;
 
   return (
     <div
       className="inline-flex items-center gap-0.5 text-emerald-400"
       title={`${formatFiveScale(fiveScale)}/5`}
     >
-      {[0, 1, 2, 3, 4].map((idx) => {
-        if (idx < fullStars) {
-          return (
-            <svg
-              key={idx}
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="w-3.5 h-3.5"
-            >
-              <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-            </svg>
-          );
+      {[1, 2, 3, 4, 5].map((star) => {
+        let fillType: "full" | "half" | "empty" = "empty";
+        if (fiveScale >= star) {
+          fillType = "full";
+        } else if (fiveScale >= star - 0.5) {
+          fillType = "half";
         }
-        if (idx === fullStars && hasHalf) {
-          return (
-            <span
-              key={idx}
-              className="text-xs font-extrabold leading-none px-0.5"
-            >
-              ½
-            </span>
-          );
-        }
-        return null;
+
+        if (fillType === "empty") return null;
+
+        return (
+          <StarShape
+            key={star}
+            fillType={fillType}
+            sizeClass="w-3.5 h-3.5"
+            clipId={`view-half-${rating}-${star}`}
+          />
+        );
       })}
     </div>
   );

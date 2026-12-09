@@ -4,10 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "../utils/supabase/client";
 
+type UserRole = "user" | "moderator" | "admin";
+
 interface ActivityEntry {
   id: string;
   user_id: string;
   username: string;
+  role: UserRole;
   avatar_url: string | null;
   movie_id: number;
   movie_title: string;
@@ -15,6 +18,17 @@ interface ActivityEntry {
   rating: number | null;
   has_review: boolean;
   created_at: string;
+}
+
+function RoleBadge({ role }: { role: UserRole }) {
+  if (role === "admin") {
+    return (
+      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
+        Admin
+      </span>
+    );
+  }
+  return null;
 }
 
 function MiniFiveStars({ rating }: { rating: number }) {
@@ -129,12 +143,15 @@ function ActivityStrip({
                 </div>
               </Link>
 
-              <Link
-                href={`/user/${encodeURIComponent(act.username)}`}
-                className="mt-2 text-xs font-medium text-zinc-300 hover:text-amber-400 truncate transition-colors"
-              >
-                {act.username}
-              </Link>
+              <div className="mt-2 flex items-center gap-1.5 min-w-0">
+                <Link
+                  href={`/user/${encodeURIComponent(act.username)}`}
+                  className="text-xs font-medium text-zinc-300 hover:text-amber-400 truncate transition-colors"
+                >
+                  {act.username}
+                </Link>
+                <RoleBadge role={act.role} />
+              </div>
 
               <div className="mt-1 flex items-center justify-between gap-1.5 min-h-[16px]">
                 <div className="flex items-center gap-1">
@@ -229,19 +246,20 @@ export default function HomeActivityFeed() {
 
       const profileMap: Record<
         string,
-        { username: string; avatar_url: string | null }
+        { username: string; avatar_url: string | null; role: UserRole }
       > = {};
 
       if (authorIds.length > 0) {
         const { data: profilesData } = await supabase
           .from("profiles")
-          .select("id, username, avatar_url")
+          .select("id, username, avatar_url, role")
           .in("id", authorIds);
 
         for (const p of profilesData || []) {
           profileMap[p.id] = {
             username: p.username || "kullanici",
             avatar_url: p.avatar_url || null,
+            role: (p.role as UserRole) || "user",
           };
         }
       }
@@ -252,6 +270,7 @@ export default function HomeActivityFeed() {
           id: c.id,
           user_id: c.user_id,
           username: prof?.username || "kullanici",
+          role: prof?.role || "user",
           avatar_url: prof?.avatar_url || null,
           movie_id: c.movie_id,
           movie_title: c.movie_title || `Film #${c.movie_id}`,

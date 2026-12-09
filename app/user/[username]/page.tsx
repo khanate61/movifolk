@@ -24,12 +24,13 @@ interface FriendshipRelation {
   status: "pending" | "accepted";
 }
 
+type UserRole = "user" | "moderator" | "admin";
+
 interface PublicFriendItem {
   id: string;
   username: string;
+  role: UserRole;
 }
-
-type UserRole = "user" | "moderator" | "admin";
 
 export default function PublicUserProfilePage() {
   const params = useParams();
@@ -162,7 +163,7 @@ export default function PublicUserProfilePage() {
 
         const { data: friendProfiles } = await supabase
           .from("profiles")
-          .select("id, username")
+          .select("id, username, role")
           .in("id", friendIds);
 
         const mappedFriends: PublicFriendItem[] = (friendProfiles || [])
@@ -170,6 +171,7 @@ export default function PublicUserProfilePage() {
           .map((p: any) => ({
             id: p.id,
             username: p.username,
+            role: (p.role as UserRole) || "user",
           }));
 
         setFriendsList(mappedFriends);
@@ -346,7 +348,14 @@ export default function PublicUserProfilePage() {
         setFriendsList((prev) =>
           prev.some((f) => f.id === currentUserId)
             ? prev
-            : [...prev, { id: currentUserId, username: currentUsername }]
+            : [
+                ...prev,
+                {
+                  id: currentUserId,
+                  username: currentUsername,
+                  role: currentUserRole,
+                },
+              ]
         );
       }
     }
@@ -722,9 +731,16 @@ export default function PublicUserProfilePage() {
                       {friend.username.charAt(0)}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-semibold text-white truncate group-hover:text-amber-400 transition-colors">
-                        @{friend.username}
-                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-semibold text-white truncate group-hover:text-amber-400 transition-colors">
+                          @{friend.username}
+                        </p>
+                        {friend.role === "admin" && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
+                            Admin
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-zinc-500">Movifolk Üyesi</p>
                     </div>
                   </div>

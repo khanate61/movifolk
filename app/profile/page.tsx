@@ -27,12 +27,15 @@ interface FriendshipItem {
   other_username: string;
 }
 
+type UserRole = "user" | "moderator" | "admin";
+
 export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState<
     "comments" | "watchlist" | "friends"
   >("comments");
   const [userId, setUserId] = useState<string>("");
   const [username, setUsername] = useState<string>("");
+  const [role, setRole] = useState<UserRole>("user");
   const [email, setEmail] = useState<string>("");
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -64,7 +67,7 @@ export default function ProfilePage() {
       ] = await Promise.all([
         supabase
           .from("profiles")
-          .select("username")
+          .select("username, role")
           .eq("id", user.id)
           .maybeSingle(),
         supabase
@@ -89,6 +92,7 @@ export default function ProfilePage() {
       const resolvedUsername =
         profileData?.username || user.email?.split("@")[0] || "kullanici";
       setUsername(resolvedUsername);
+      setRole((profileData?.role as UserRole) || "user");
 
       const loadedWatchlist = watchlistData || [];
       const rawComments = commentsData || [];
@@ -302,7 +306,14 @@ export default function ProfilePage() {
             {username.charAt(0)}
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-white">@{username}</h1>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-bold text-white">@{username}</h1>
+              {role === "admin" && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                  Admin
+                </span>
+              )}
+            </div>
             <p className="text-sm text-zinc-400 mt-0.5">{email}</p>
           </div>
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../utils/supabase/client";
 
@@ -26,6 +27,7 @@ export default function LoginPage() {
   const [usernameHint, setUsernameHint] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{
     type: "error" | "success";
@@ -88,7 +90,7 @@ export default function LoginPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [username, isLogin]);
+  }, [username, isLogin, supabase]);
 
   const handleUsernameChange = (value: string) => {
     const sanitized = value
@@ -119,6 +121,15 @@ export default function LoginPage() {
         router.refresh();
       }
     } else {
+      if (!acceptedTerms) {
+        setMessage({
+          type: "error",
+          text: "Kayıt olmak için Kullanım Koşulları ve Gizlilik Politikası'nı okuyup onaylamalısın.",
+        });
+        setLoading(false);
+        return;
+      }
+
       if (username.length < 3 || RESERVED_USERNAMES.includes(username)) {
         setMessage({
           type: "error",
@@ -157,6 +168,7 @@ export default function LoginPage() {
             : undefined,
           data: {
             username,
+            terms_accepted_at: new Date().toISOString(),
           },
         },
       });
@@ -187,7 +199,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4">
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-xl">
         <div className="flex flex-col items-center mb-6">
           <img
@@ -297,12 +309,44 @@ export default function LoginPage() {
             />
           </div>
 
+          {!isLogin && (
+            <label className="flex items-start gap-2.5 text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800/90 rounded-lg p-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                required
+                className="mt-0.5 h-4 w-4 rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500 cursor-pointer shrink-0"
+              />
+              <span className="leading-relaxed">
+                <Link
+                  href="/terms"
+                  target="_blank"
+                  className="text-amber-400 hover:underline font-medium"
+                >
+                  Kullanım Koşulları ve Topluluk Kuralları
+                </Link>{" "}
+                ile{" "}
+                <Link
+                  href="/privacy"
+                  target="_blank"
+                  className="text-amber-400 hover:underline font-medium"
+                >
+                  Gizlilik Politikası ve KVKK Aydınlatma Metni
+                </Link>
+                &apos;ni okudum, kendi paylaşımlarımdan sorumlu olduğumu kabul
+                ediyorum.
+              </span>
+            </label>
+          )}
+
           <button
             type="submit"
             disabled={
               loading ||
               (!isLogin &&
-                (usernameStatus === "taken" ||
+                (!acceptedTerms ||
+                  usernameStatus === "taken" ||
                   usernameStatus === "invalid" ||
                   usernameStatus === "checking"))
             }
@@ -322,6 +366,7 @@ export default function LoginPage() {
               setUsername("");
               setUsernameStatus("idle");
               setUsernameHint("");
+              setAcceptedTerms(false);
             }}
             className="text-amber-400 hover:underline font-medium cursor-pointer"
           >

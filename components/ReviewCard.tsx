@@ -1,7 +1,8 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
+import { createClient } from "../utils/supabase/client";
 
 export type UserRole = "user" | "moderator" | "admin";
 
@@ -229,6 +230,14 @@ function formatTurkishShortDate(dateStr: string) {
   });
 }
 
+const REPORT_REASONS = [
+  "Küfür, hakaret veya taciz",
+  "Suç teşkil eden veya yasa dışı içerik",
+  "Kişisel veri paylaşımı veya özel hayat ihlali",
+  "Spam, reklam veya yönlendirme",
+  "Diğer kural ihlali",
+];
+
 interface ReviewCardProps {
   review: ReviewItem;
   currentUserId: string | null;
@@ -257,6 +266,8 @@ export default function ReviewCard({
   onUpdate,
   onDelete,
 }: ReviewCardProps) {
+  const supabase = useMemo(() => createClient(), []);
+
   const [expanded, setExpanded] = useState(false);
   const [showLikersModal, setShowLikersModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -264,6 +275,12 @@ export default function ReviewCard({
   const [editRating, setEditRating] = useState(review.rating || 8);
   const [savingEdit, setSavingEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
+  const [reportDetails, setReportDetails] = useState("");
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportStatus, setReportStatus] = useState<string | null>(null);
 
   const poster = review.poster_path || fallbackPosterPath || null;
   const year = review.release_year || fallbackReleaseYear || null;
@@ -295,6 +312,36 @@ export default function ReviewCard({
     });
     setSavingEdit(false);
     setIsEditing(false);
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUserId || isOwner || submittingReport) return;
+
+    setSubmittingReport(true);
+    setReportStatus(null);
+
+    const { error } = await supabase.from("comment_reports").insert({
+      comment_id: review.id,
+      reporter_id: currentUserId,
+      reason: reportReason,
+      details: reportDetails.trim() || null,
+    });
+
+    if (!error) {
+      setReportStatus("Raporunuz moderasyona iletildi. Teşekkür ederiz.");
+      setReportDetails("");
+      setTimeout(() => {
+        setShowReportModal(false);
+        setReportStatus(null);
+      }, 1200);
+    } else if (error.code === "23505") {
+      setReportStatus("Bu yorumu zaten raporladınız.");
+    } else {
+      setReportStatus("Rapor gönderilirken bir hata oluştu.");
+    }
+
+    setSubmittingReport(false);
   };
 
   const renderOwnerActions = () => {
@@ -380,57 +427,153 @@ export default function ReviewCard({
   );
 
   const renderLikeBar = () => (
-    <div className="mt-3.5 flex items-center gap-2.5 text-xs">
-      {currentUserId ? (
-        <button
-          type="button"
-          onClick={() => onToggleLike(review.id)}
-          className={`inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer ${
-            isLikedByMe
-              ? "text-amber-400"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className={`w-4 h-4 ${
-              isLikedByMe ? "text-amber-400" : "text-zinc-500"
+    <div className="mt-3.5 flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-2.5">
+        {currentUserId ? (
+          <button
+            type="button"
+            onClick={() => onToggleLike(review.id)}
+            className={`inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer ${
+              isLikedByMe
+                ? "text-amber-400"
+                : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-          </svg>
-          <span>{isLikedByMe ? "Beğenildi" : "İncelemeyi beğen"}</span>
-        </button>
-      ) : (
-        <Link
-          href="/login"
-          className="inline-flex items-center gap-1.5 font-semibold text-zinc-400 hover:text-zinc-200 transition-colors"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className="w-4 h-4 text-zinc-500"
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className={`w-4 h-4 ${
+                isLikedByMe ? "text-amber-400" : "text-zinc-500"
+              }`}
+            >
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+            <span>{isLikedByMe ? "Beğenildi" : "İncelemeyi beğen"}</span>
+          </button>
+        ) : (
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 font-semibold text-zinc-400 hover:text-zinc-200 transition-colors"
           >
-            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-          </svg>
-          <span>İncelemeyi beğen</span>
-        </Link>
-      )}
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="w-4 h-4 text-zinc-500"
+            >
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+            <span>İncelemeyi beğen</span>
+          </Link>
+        )}
 
-      {review.likes.length > 0 ? (
+        {review.likes.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setShowLikersModal(true)}
+            className="text-zinc-500 hover:text-amber-400 hover:underline transition-colors cursor-pointer"
+          >
+            {review.likes.length} beğeni
+          </button>
+        ) : (
+          <span className="text-zinc-600">Henüz beğeni yok</span>
+        )}
+      </div>
+
+      {currentUserId && !isOwner && (
         <button
           type="button"
-          onClick={() => setShowLikersModal(true)}
-          className="text-zinc-500 hover:text-amber-400 hover:underline transition-colors cursor-pointer"
+          onClick={() => {
+            setReportStatus(null);
+            setShowReportModal(true);
+          }}
+          className="text-zinc-500 hover:text-rose-400 transition-colors cursor-pointer"
         >
-          {review.likes.length} beğeni
+          Raporla
         </button>
-      ) : (
-        <span className="text-zinc-600">Henüz beğeni yok</span>
       )}
     </div>
   );
+
+  const renderReportModal = () =>
+    showReportModal && (
+      <div
+        onClick={() => setShowReportModal(false)}
+        className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl"
+        >
+          <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
+            <h3 className="text-base font-bold text-white">
+              İncelemeyi Raporla (@{review.username})
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowReportModal(false)}
+              className="text-xs text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-800 cursor-pointer"
+            >
+              Kapat
+            </button>
+          </div>
+
+          {reportStatus && (
+            <div className="mb-4 p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-amber-300">
+              {reportStatus}
+            </div>
+          )}
+
+          <form onSubmit={handleReportSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Şikâyet Nedeni
+              </label>
+              <select
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-white focus:outline-none focus:border-amber-500"
+              >
+                {REPORT_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Ek Açıklama (İsteğe bağlı)
+              </label>
+              <textarea
+                rows={3}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value.slice(0, 400))}
+                placeholder="Kısa bir açıklama ekleyebilirsiniz..."
+                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="px-3.5 py-2 rounded-lg text-xs text-zinc-400 hover:text-white bg-zinc-800 cursor-pointer"
+              >
+                İptal
+              </button>
+              <button
+                type="submit"
+                disabled={submittingReport}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {submittingReport ? "Gönderiliyor..." : "Raporu Gönder"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
 
   const renderLikersModal = () =>
     showLikersModal && (
@@ -509,7 +652,7 @@ export default function ReviewCard({
 
                 {watchedLabelDate && (
                   <span className="text-xs text-zinc-500 ml-0.5">
-                    • İzlendi {formatTurkishShortDate(watchedLabelDate)}
+                    - İzlendi {formatTurkishShortDate(watchedLabelDate)}
                   </span>
                 )}
               </div>
@@ -540,6 +683,7 @@ export default function ReviewCard({
         </article>
 
         {renderLikersModal()}
+        {renderReportModal()}
       </>
     );
   }
@@ -642,6 +786,7 @@ export default function ReviewCard({
       </article>
 
       {renderLikersModal()}
+      {renderReportModal()}
     </>
   );
 }

@@ -57,31 +57,37 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Navbar />
         <main className="flex-1">{children}</main>
         <footer className="border-t border-zinc-800/80 bg-zinc-950/90 mt-16">
-          <div className="max-w-7xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-400">
-            <p>
-              © 2026 Movifolk. Kullanıcı paylaşımlarından ilgili kullanıcılar
-              sorumludur.
+          <div className="max-w-7xl mx-auto px-6 py-6 flex flex-col gap-3 text-xs text-zinc-400">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+              <p>
+                © 2026 Movifolk. Kullanıcı paylaşımlarından ilgili
+                kullanıcılar sorumludur.
+              </p>
+              <nav className="flex items-center gap-5 flex-wrap">
+                <Link
+                  href="/terms"
+                  className="hover:text-amber-400 transition-colors"
+                >
+                  Kullanım Koşulları
+                </Link>
+                <Link
+                  href="/privacy"
+                  className="hover:text-amber-400 transition-colors"
+                >
+                  Gizlilik ve KVKK
+                </Link>
+                <Link
+                  href="/contact"
+                  className="hover:text-amber-400 transition-colors"
+                >
+                  İletişim ve Bildirim
+                </Link>
+              </nav>
+            </div>
+            <p className="text-[11px] text-zinc-500 text-center sm:text-left">
+              Bu ürün TMDB API&apos;sini kullanmaktadır ancak TMDB tarafından
+              onaylanmamış veya sertifikalandırılmamıştır.
             </p>
-            <nav className="flex items-center gap-5 flex-wrap">
-              <Link
-                href="/terms"
-                className="hover:text-amber-400 transition-colors"
-              >
-                Kullanım Koşulları
-              </Link>
-              <Link
-                href="/privacy"
-                className="hover:text-amber-400 transition-colors"
-              >
-                Gizlilik ve KVKK
-              </Link>
-              <Link
-                href="/contact"
-                className="hover:text-amber-400 transition-colors"
-              >
-                İletişim ve Bildirim
-              </Link>
-            </nav>
           </div>
         </footer>
       </body>

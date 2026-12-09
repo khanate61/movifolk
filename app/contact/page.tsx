@@ -3,12 +3,30 @@
 import { useState } from "react";
 import Link from "next/link";
 
+const ADMIN_EMAIL = "movifolk.iletisim@gmail.com";
+
 export default function ContactPage() {
-  const [category, setCategory] = useState("content_report");
+  const [category, setCategory] = useState("İçerik / Kural İhlali Bildirimi");
   const [email, setEmail] = useState("");
   const [targetUrl, setTargetUrl] = useState("");
   const [message, setMessage] = useState("");
   const [submitted, setSubmitted] = useState(false);
+
+  const mailSubject = `[Movifolk] ${category}`;
+  const mailBody = [
+    `Bildirim Türü: ${category}`,
+    email ? `Dönüş E-postası: ${email}` : "",
+    targetUrl ? `İlgili Bağlantı: ${targetUrl}` : "",
+    "",
+    "Açıklama:",
+    message,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const mailtoHref = `mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent(
+    mailSubject
+  )}&body=${encodeURIComponent(mailBody)}`;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,8 +47,14 @@ export default function ContactPage() {
         </h1>
         <p className="text-sm text-zinc-400 mt-2">
           Kurallara veya hukuka aykırı gördüğünüz içerikleri, telif/kişilik
-          hakkı taleplerini veya genel geri bildirimlerinizi buradan
-          iletebilirsiniz.
+          hakkı ve KVKK taleplerinizi doğrudan{" "}
+          <a
+            href={`mailto:${ADMIN_EMAIL}`}
+            className="text-amber-400 hover:underline font-medium"
+          >
+            {ADMIN_EMAIL}
+          </a>{" "}
+          adresine iletebilir veya aşağıdaki formu kullanabilirsiniz.
         </p>
       </div>
 
@@ -38,12 +62,14 @@ export default function ContactPage() {
         {submitted ? (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">
-              Bildiriminiz hazırlandı. Talebinizin doğrudan işleme alınması için
-              aşağıdaki özeti kopyalayarak site yöneticisine iletebilir veya
-              ilgili sayfa bağlantısını paylaşabilirsiniz.
+              Bildirim metniniz hazırlandı. Doğrudan e-posta uygulamanızla
+              göndermek için aşağıdaki butona tıklayın:
             </div>
 
             <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 text-xs text-zinc-300 space-y-1.5">
+              <p>
+                <strong className="text-white">Alıcı:</strong> {ADMIN_EMAIL}
+              </p>
               <p>
                 <strong className="text-white">Konu:</strong> {category}
               </p>
@@ -64,17 +90,26 @@ export default function ContactPage() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSubmitted(false);
-                setTargetUrl("");
-                setMessage("");
-              }}
-              className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition cursor-pointer"
-            >
-              Yeni Bildirim Oluştur
-            </button>
+            <div className="flex items-center gap-3 flex-wrap">
+              <a
+                href={mailtoHref}
+                className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition"
+              >
+                E-posta ile Gönder ({ADMIN_EMAIL})
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted(false);
+                  setTargetUrl("");
+                  setMessage("");
+                }}
+                className="px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition cursor-pointer"
+              >
+                Yeni Bildirim Oluştur
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -87,13 +122,13 @@ export default function ContactPage() {
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-white focus:outline-none focus:border-amber-500"
               >
-                <option value="content_report">
+                <option value="İçerik / Kural İhlali Bildirimi">
                   Kurallara / Hukuka Aykırı İçerik Bildirimi
                 </option>
-                <option value="copyright_privacy">
+                <option value="Telif, Kişilik Hakkı veya KVKK Talebi">
                   Telif veya Kişilik Hakkı / KVKK Talebi
                 </option>
-                <option value="support">Destek ve Öneri</option>
+                <option value="Destek ve Öneri">Destek ve Öneri</option>
               </select>
             </div>
 
@@ -141,7 +176,7 @@ export default function ContactPage() {
               type="submit"
               className="px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-sm transition cursor-pointer"
             >
-              Bildirimi Gönder
+              Bildirimi Hazırla
             </button>
           </form>
         )}

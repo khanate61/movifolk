@@ -35,7 +35,6 @@ export default function LoginPage() {
   const router = useRouter();
   const supabase = createClient();
 
-  // Kayıt modundayken kullanıcı adını canlı kontrol et
   useEffect(() => {
     if (isLogin) return;
 
@@ -92,7 +91,6 @@ export default function LoginPage() {
   }, [username, isLogin]);
 
   const handleUsernameChange = (value: string) => {
-    // Sadece küçük harf, rakam, alt tire ve noktaya izin ver (maks. 20 karakter)
     const sanitized = value
       .toLowerCase()
       .replace(/[^a-z0-9_.]/g, "")
@@ -130,7 +128,6 @@ export default function LoginPage() {
         return;
       }
 
-      // Kullanıcı hızlıca Enter'a bastıysa son bir kez veritabanından doğrula
       const { data: existingUser } = await supabase
         .from("profiles")
         .select("id")
@@ -148,10 +145,16 @@ export default function LoginPage() {
         return;
       }
 
+      const redirectOrigin =
+        typeof window !== "undefined" ? window.location.origin : "";
+
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
+          emailRedirectTo: redirectOrigin
+            ? `${redirectOrigin}/auth/callback`
+            : undefined,
           data: {
             username,
           },
@@ -175,7 +178,7 @@ export default function LoginPage() {
       } else {
         setMessage({
           type: "success",
-          text: `Kayıt başarılı (@${username})! E-posta kutuna gelen onay bağlantısına tıkladıktan sonra giriş yapabilirsin.`,
+          text: `Kayıt başarılı (@${username})! E-posta kutuna gelen onay bağlantısına tıkladıktan sonra hesabın doğrulanacak.`,
         });
       }
     }

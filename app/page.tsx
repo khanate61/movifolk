@@ -2,6 +2,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import HomeActivityFeed from "@/components/HomeActivityFeed";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -84,9 +85,14 @@ function StarRatingDisplay({ voteAverage }: { voteAverage?: number | null }) {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; genre?: string }>;
+  searchParams: Promise<{ q?: string; genre?: string; code?: string }>;
 }) {
   const resolvedParams = await searchParams;
+  const code = resolvedParams?.code?.trim();
+  if (code) {
+    redirect(`/auth/callback?code=${encodeURIComponent(code)}`);
+  }
+
   const query = resolvedParams?.q?.trim() || "";
   const genre = resolvedParams?.genre?.trim() || "";
 

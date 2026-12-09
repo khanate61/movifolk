@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "../utils/supabase/client";
 import type { User } from "@supabase/supabase-js";
 
+type UserRole = "user" | "moderator" | "admin";
+
 interface SearchMovie {
   id: number;
   title: string;
@@ -34,6 +36,8 @@ interface SearchResults {
 
 export default function Navbar() {
   const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<UserRole>("user");
+  const [isBanned, setIsBanned] = useState<boolean>(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults>({
     movies: [],
@@ -51,15 +55,35 @@ export default function Navbar() {
   const router = useRouter();
   const supabase = createClient();
 
+  const loadUserRole = async (currentUser: User | null) => {
+    if (!currentUser) {
+      setRole("user");
+      setIsBanned(false);
+      return;
+    }
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("role, is_banned")
+      .eq("id", currentUser.id)
+      .maybeSingle();
+
+    setRole((profile?.role as UserRole) || "user");
+    setIsBanned(Boolean(profile?.is_banned));
+  };
+
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       setUser(data.user);
+      loadUserRole(data.user);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+      loadUserRole(nextUser);
     });
 
     return () => subscription.unsubscribe();
@@ -128,9 +152,14 @@ export default function Navbar() {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    setRole("user");
+    setIsBanned(false);
     router.push("/");
     router.refresh();
   };
+
+  const canAccessModeration =
+    Boolean(user) && !isBanned && (role === "admin" || role === "moderator");
 
   const totalCount =
     results.movies.length + results.people.length + results.users.length;
@@ -373,13 +402,21 @@ export default function Navbar() {
 
           {user ? (
             <>
+              {canAccessModeration && (
+                <Link
+                  href="/admin/reports"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 transition shrink-0"
+                >
+                  Moderasyon
+                </Link>
+              )}
               <Link
                 href="/profile"
                 className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 transition shrink-0"
               >
                 <span>@{user.email?.split("@")[0]}</span>
                 <span className="text-zinc-500 text-xs hidden sm:inline">
-                  - Profilim
+- Profilim
                 </span>
               </Link>
               <button

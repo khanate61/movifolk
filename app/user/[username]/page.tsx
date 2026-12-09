@@ -29,6 +29,8 @@ interface PublicFriendItem {
   username: string;
 }
 
+type UserRole = "user" | "moderator" | "admin";
+
 export default function PublicUserProfilePage() {
   const params = useParams();
   const rawUsername =
@@ -41,11 +43,16 @@ export default function PublicUserProfilePage() {
   >("comments");
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
+  const [currentUserRole, setCurrentUserRole] = useState<UserRole>("user");
+
   const [profile, setProfile] = useState<{
     id: string;
     username: string;
+    role: UserRole;
+    is_banned: boolean;
   } | null>(null);
   const [isOwnProfile, setIsOwnProfile] = useState(false);
+  const [banActionLoading, setBanActionLoading] = useState(false);
 
   const [friendship, setFriendship] = useState<FriendshipRelation | null>(null);
   const [friendsList, setFriendsList] = useState<PublicFriendItem[]>([]);
@@ -71,7 +78,7 @@ export default function PublicUserProfilePage() {
         supabase.auth.getUser(),
         supabase
           .from("profiles")
-          .select("id, username")
+          .select("id, username, role, is_banned")
           .ilike("username", rawUsername)
           .maybeSingle(),
       ]);
@@ -84,16 +91,22 @@ export default function PublicUserProfilePage() {
 
       const loggedUserId = authData.user?.id ?? null;
       setCurrentUserId(loggedUserId);
-      setProfile({ id: profileData.id, username: profileData.username });
+      setProfile({
+        id: profileData.id,
+        username: profileData.username,
+        role: (profileData.role as UserRole) || "user",
+        is_banned: Boolean(profileData.is_banned),
+      });
       setIsOwnProfile(loggedUserId === profileData.id);
 
       if (loggedUserId) {
         const { data: myProf } = await supabase
           .from("profiles")
-          .select("username")
+          .select("username, role")
           .eq("id", loggedUserId)
           .maybeSingle();
         if (myProf?.username) setCurrentUsername(myProf.username);
+        if (myProf?.role) setCurrentUserRole(myProf.role as UserRole);
       }
 
       const [
@@ -262,6 +275,42 @@ export default function PublicUserProfilePage() {
     }
   };
 
+  const handleDeleteReview = async (commentId: string) => {
+    const { error } = await supabase
+      .from("comments")
+      .delete()
+      .eq("id", commentId);
+
+    if (!error) {
+      setReviews((prev) => prev.filter((r) => r.id !== commentId));
+    }
+  };
+
+  const handleToggleBan = async () => {
+    if (
+      !profile ||
+      isOwnProfile ||
+      currentUserRole !== "admin" ||
+      banActionLoading
+    ) {
+      return;
+    }
+
+    setBanActionLoading(true);
+    const nextBannedState = !profile.is_banned;
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({ is_banned: nextBannedState })
+      .eq("id", profile.id);
+
+    if (!error) {
+      setProfile({ ...profile, is_banned: nextBannedState });
+    }
+
+    setBanActionLoading(false);
+  };
+
   const handleSendFriendRequest = async () => {
     if (!currentUserId || !profile || friendActionLoading) return;
     setFriendActionLoading(true);
@@ -352,7 +401,12 @@ export default function PublicUserProfilePage() {
   const ratedComments = reviews.filter((c) => typeof c.rating === "number");
   const averageGivenRating =
     ratedComments.length > 0
-      ? (ratedComments.reduce((sum, c) => sum + Math.max(0.5, Math.min(5, (c.rating || 0) / 2)), 0) / ratedComments.length).toFixed(1)
+      ? (
+          ratedComments.reduce(
+            (sum, c) => sum + Math.max(0.5, Math.min(5, (c.rating || 0) / 2)),
+            0
+          ) / ratedComments.length
+        ).toFixed(1)
       : null;
 
   return (
@@ -371,10 +425,45 @@ export default function PublicUserProfilePage() {
             {profile.username.charAt(0)}
           </div>
           <div>
-            <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-bold text-white">
                 @{profile.username}
               </h1>
+
+              {profile.role === "admin" && (
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                  Admin
+                </span>
+              )}
+              {profile.role === "moderator" && (
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                  Moderatör
+                </span>
+              )}
+              {profile.is_banned && (
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                  Banlı
+                </span>
+              )}
+
+              {currentUserRole === "admin" && !isOwnProfile && (
+                <button
+                  type="button"
+                  disabled={banActionLoading}
+                  onClick={handleToggleBan}
+                  className={`text-xs px-3 py-1.5 rounded-lg font-semibold border transition disabled:opacity-50 cursor-pointer ${
+                    profile.is_banned
+                      ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25"
+                      : "bg-rose-500/15 text-rose-400 border-rose-500/30 hover:bg-rose-500/25"
+                  }`}
+                >
+                  {banActionLoading
+                    ? "İşleniyor..."
+                    : profile.is_banned
+                      ? "Banı Kaldır"
+                      : "Kullanıcıyı Banla"}
+                </button>
+              )}
 
               {isOwnProfile ? (
                 <Link
@@ -560,8 +649,10 @@ export default function PublicUserProfilePage() {
                   key={review.id}
                   review={review}
                   currentUserId={currentUserId}
+                  currentUserRole={currentUserRole}
                   showAuthor={false}
                   onToggleLike={handleToggleLike}
+                  onDelete={handleDeleteReview}
                 />
               ))}
             </div>
@@ -649,5 +740,3 @@ export default function PublicUserProfilePage() {
     </main>
   );
 }
-
-

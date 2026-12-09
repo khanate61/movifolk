@@ -7,6 +7,7 @@ import ReviewCard, {
   ReviewItem,
   ReviewLikeUser,
   StarRatingInput,
+  UserRole,
 } from "./ReviewCard";
 
 interface MovieCommentsProps {
@@ -27,6 +28,8 @@ export default function MovieComments({
   const [rating, setRating] = useState<number>(8);
   const [userId, setUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
+  const [currentUserRole, setCurrentUserRole] = useState<UserRole>("user");
+  const [isBanned, setIsBanned] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -113,10 +116,12 @@ export default function MovieComments({
       if (uid) {
         const { data: prof } = await supabase
           .from("profiles")
-          .select("username")
+          .select("username, role, is_banned")
           .eq("id", uid)
           .maybeSingle();
         if (prof?.username) setCurrentUsername(prof.username);
+        if (prof?.role) setCurrentUserRole(prof.role as UserRole);
+        setIsBanned(Boolean(prof?.is_banned));
       }
     });
     fetchCommentsAndLikes();
@@ -124,7 +129,7 @@ export default function MovieComments({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userId || !content.trim()) return;
+    if (!userId || !content.trim() || isBanned) return;
 
     setSubmitting(true);
     setErrorMsg(null);
@@ -282,48 +287,59 @@ export default function MovieComments({
       </div>
 
       {userId ? (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-zinc-900/70 p-6 rounded-2xl border border-zinc-800/90 shadow-lg mb-10"
-        >
-          <div className="mb-4">
-            <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
-              Filme Puanın
-            </label>
-            <StarRatingInput value={rating} onChange={setRating} />
-          </div>
-
-          <div className="relative">
-            <textarea
-              value={content}
-              onChange={(e) => setContent(e.target.value.slice(0, 1000))}
-              placeholder={`${movieTitle} hakkında düşüncelerini paylaş...`}
-              required
-              className="w-full bg-neutral-950/90 p-4 rounded-xl text-sm text-white placeholder-neutral-500 resize-none border border-neutral-800 focus:outline-none focus:border-amber-500/60 transition-colors"
-              rows={3}
-            />
-            <span className="absolute bottom-3 right-3 text-[11px] text-neutral-600">
-              {content.length}/1000
-            </span>
-          </div>
-
-          {errorMsg && (
-            <p className="text-rose-400 text-sm mt-2">{errorMsg}</p>
-          )}
-
-          <div className="flex items-center justify-between mt-4">
-            <p className="text-xs text-neutral-500">
-              İncelemen profilinde ve film sayfasında yayınlanır.
+        isBanned ? (
+          <div className="bg-rose-500/10 p-6 rounded-2xl border border-rose-500/30 mb-10 text-center">
+            <p className="text-rose-400 font-semibold mb-1">
+              Hesabınız askıya alınmıştır
             </p>
-            <button
-              type="submit"
-              disabled={submitting || !content.trim()}
-              className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-amber-500/10"
-            >
-              {submitting ? "Paylaşılıyor..." : "İncelemeyi Paylaş"}
-            </button>
+            <p className="text-neutral-400 text-sm">
+              Banlı olduğunuz sürece yeni inceleme paylaşamazsınız.
+            </p>
           </div>
-        </form>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            className="bg-zinc-900/70 p-6 rounded-2xl border border-zinc-800/90 shadow-lg mb-10"
+          >
+            <div className="mb-4">
+              <label className="block text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-2">
+                Filme Puanın
+              </label>
+              <StarRatingInput value={rating} onChange={setRating} />
+            </div>
+
+            <div className="relative">
+              <textarea
+                value={content}
+                onChange={(e) => setContent(e.target.value.slice(0, 1000))}
+                placeholder={`${movieTitle} hakkında düşüncelerini paylaş...`}
+                required
+                className="w-full bg-neutral-950/90 p-4 rounded-xl text-sm text-white placeholder-neutral-500 resize-none border border-neutral-800 focus:outline-none focus:border-amber-500/60 transition-colors"
+                rows={3}
+              />
+              <span className="absolute bottom-3 right-3 text-[11px] text-neutral-600">
+                {content.length}/1000
+              </span>
+            </div>
+
+            {errorMsg && (
+              <p className="text-rose-400 text-sm mt-2">{errorMsg}</p>
+            )}
+
+            <div className="flex items-center justify-between mt-4">
+              <p className="text-xs text-neutral-500">
+                İncelemen profilinde ve film sayfasında yayınlanır.
+              </p>
+              <button
+                type="submit"
+                disabled={submitting || !content.trim()}
+                className="bg-amber-500 text-zinc-950 hover:bg-amber-400 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-amber-500/10"
+              >
+                {submitting ? "Paylaşılıyor..." : "İncelemeyi Paylaş"}
+              </button>
+            </div>
+          </form>
+        )
       ) : (
         <div className="bg-zinc-900/50 p-7 rounded-2xl border border-zinc-800 mb-10 text-center">
           <p className="text-neutral-200 font-medium mb-1">
@@ -400,6 +416,7 @@ export default function MovieComments({
               key={review.id}
               review={review}
               currentUserId={userId}
+              currentUserRole={currentUserRole}
               variant="movie"
               fallbackPosterPath={posterPath}
               fallbackReleaseYear={releaseYear}

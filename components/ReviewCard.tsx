@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 
+export type UserRole = "user" | "moderator" | "admin";
+
 export interface ReviewLikeUser {
   user_id: string;
   username: string;
@@ -230,6 +232,7 @@ function formatTurkishShortDate(dateStr: string) {
 interface ReviewCardProps {
   review: ReviewItem;
   currentUserId: string | null;
+  currentUserRole?: UserRole;
   variant?: "profile" | "movie";
   fallbackPosterPath?: string | null;
   fallbackReleaseYear?: string | null;
@@ -245,6 +248,7 @@ interface ReviewCardProps {
 export default function ReviewCard({
   review,
   currentUserId,
+  currentUserRole = "user",
   variant = "profile",
   fallbackPosterPath,
   fallbackReleaseYear,
@@ -265,6 +269,11 @@ export default function ReviewCard({
   const year = review.release_year || fallbackReleaseYear || null;
   const watchedLabelDate = review.watched_date || review.created_at || null;
   const isOwner = Boolean(currentUserId && currentUserId === review.user_id);
+  const isStaff =
+    currentUserRole === "admin" || currentUserRole === "moderator";
+  const canEdit = Boolean(isOwner && onUpdate);
+  const canDelete = Boolean((isOwner || isStaff) && onDelete);
+
   const isLikedByMe = Boolean(
     currentUserId && review.likes.some((l) => l.user_id === currentUserId)
   );
@@ -289,11 +298,11 @@ export default function ReviewCard({
   };
 
   const renderOwnerActions = () => {
-    if (!isOwner || isEditing || (!onUpdate && !onDelete)) return null;
+    if (isEditing || (!canEdit && !canDelete)) return null;
 
     return (
       <div className="flex items-center gap-3 shrink-0">
-        {onUpdate && (
+        {canEdit && (
           <button
             type="button"
             onClick={() => {
@@ -308,12 +317,12 @@ export default function ReviewCard({
           </button>
         )}
 
-        {onDelete &&
+        {canDelete &&
           (confirmDelete ? (
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => onDelete(review.id)}
+                onClick={() => onDelete!(review.id)}
                 className="text-xs font-semibold text-rose-400 hover:underline cursor-pointer"
               >
                 Onayla
@@ -332,7 +341,7 @@ export default function ReviewCard({
               onClick={() => setConfirmDelete(true)}
               className="text-xs text-zinc-400 hover:text-rose-400 transition cursor-pointer"
             >
-              Sil
+              {isOwner ? "Sil" : "Sil (Yetkili)"}
             </button>
           ))}
       </div>

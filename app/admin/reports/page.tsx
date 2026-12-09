@@ -24,22 +24,72 @@ interface ReportEntry {
   movie_title: string | null;
 }
 
+interface ModerationLogEntry {
+  id: string;
+  actor_id: string;
+  actor_username: string;
+  actor_role: UserRole;
+  action_type: string;
+  target_user_id: string | null;
+  target_username: string | null;
+  details: string | null;
+  created_at: string;
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  ban_user: "Hesap Askıya Alma",
+  unban_user: "Askı Kaldırma",
+  delete_comment: "Yorum Silme",
+  set_role_moderator: "Moderatör Yetkisi Verme",
+  set_role_user: "Moderatör Yetkisi Alma",
+  resolve_report: "Rapor Çözümleme",
+};
+
 export default function AdminReportsPage() {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
 
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [role, setRole] = useState<UserRole>("user");
   const [reports, setReports] = useState<ReportEntry[]>([]);
+  const [logs, setLogs] = useState<ModerationLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<
     "all" | "pending" | "resolved" | "dismissed"
   >("pending");
 
+  const writeLog = async (
+    actorId: string,
+    actorRole: UserRole,
+    payload: {
+      action_type:
+        | "ban_user"
+        | "unban_user"
+        | "delete_comment"
+        | "set_role_moderator"
+        | "set_role_user"
+        | "resolve_report";
+      target_user_id?: string | null;
+      target_comment_id?: string | null;
+      details?: string | null;
+    }
+  ) => {
+    if (actorRole !== "admin" && actorRole !== "moderator") return;
+    await supabase.from("moderation_logs").insert({
+      actor_id: actorId,
+      actor_role: actorRole,
+      action_type: payload.action_type,
+      target_user_id: payload.target_user_id ?? null,
+      target_comment_id: payload.target_comment_id ?? null,
+      details: payload.details ?? null,
+    });
+  };
+
   useEffect(() => {
     let active = true;
 
-    async function loadReports() {
+    async function loadReportsAndLogs() {
       setLoading(true);
       const {
         data: { user },
@@ -50,29 +100,42 @@ export default function AdminReportsPage() {
         return;
       }
 
+      setCurrentUserId(user.id);
+
       const { data: myProfile } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, is_banned")
         .eq("id", user.id)
         .maybeSingle();
 
       const myRole = (myProfile?.role as UserRole) || "user";
+      const banned = Boolean(myProfile?.is_banned);
       if (!active) return;
       setRole(myRole);
 
-      if (myRole !== "admin" && myRole !== "moderator") {
+      if (banned || (myRole !== "admin" && myRole !== "moderator")) {
         setLoading(false);
         return;
       }
 
-      const { data: rawReports } = await supabase
-        .from("comment_reports")
-        .select(
-          "id, comment_id, reporter_id, reason, details, status, created_at"
-        )
-        .order("created_at", { ascending: false });
+      const [{ data: rawReports }, { data: rawLogs }] = await Promise.all([
+        supabase
+          .from("comment_reports")
+          .select(
+            "id, comment_id, reporter_id, reason, details, status, created_at"
+          )
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("moderation_logs")
+          .select(
+            "id, actor_id, actor_role, action_type, target_user_id, details, created_at"
+          )
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
 
       const reportList = rawReports || [];
+      const logList = rawLogs || [];
       const commentIds = Array.from(
         new Set(reportList.map((r: any) => r.comment_id).filter(Boolean))
       );
@@ -109,6 +172,8 @@ export default function AdminReportsPage() {
           ...Object.values(commentMap)
             .map((c) => c.user_id)
             .filter(Boolean),
+          ...logList.map((l: any) => l.actor_id).filter(Boolean),
+          ...logList.map((l: any) => l.target_user_id).filter(Boolean),
         ])
       );
 
@@ -124,7 +189,7 @@ export default function AdminReportsPage() {
         }
       }
 
-      const mapped: ReportEntry[] = reportList.map((r: any) => {
+      const mappedReports: ReportEntry[] = reportList.map((r: any) => {
         const c = commentMap[r.comment_id];
         return {
           id: r.id,
@@ -133,7 +198,8 @@ export default function AdminReportsPage() {
           reporter_username: usernameMap[r.reporter_id] || "kullanici",
           reason: r.reason,
           details: r.details || null,
-          status: (r.status as "pending" | "resolved" | "dismissed") || "pending",
+          status:
+            (r.status as "pending" | "resolved" | "dismissed") || "pending",
           created_at: r.created_at,
           comment_exists: Boolean(c),
           comment_content: c ? c.content : null,
@@ -146,39 +212,62 @@ export default function AdminReportsPage() {
         };
       });
 
+      const mappedLogs: ModerationLogEntry[] = logList.map((l: any) => ({
+        id: l.id,
+        actor_id: l.actor_id,
+        actor_username: usernameMap[l.actor_id] || "yetkili",
+        actor_role: (l.actor_role as UserRole) || "moderator",
+        action_type: l.action_type,
+        target_user_id: l.target_user_id || null,
+        target_username: l.target_user_id
+          ? usernameMap[l.target_user_id] || "kullanici"
+          : null,
+        details: l.details || null,
+        created_at: l.created_at,
+      }));
+
       if (!active) return;
-      setReports(mapped);
+      setReports(mappedReports);
+      setLogs(mappedLogs);
       setLoading(false);
     }
 
-    loadReports();
+    loadReportsAndLogs();
     return () => {
       active = false;
     };
   }, [supabase, router]);
 
   const handleUpdateStatus = async (
-    reportId: string,
+    report: ReportEntry,
     nextStatus: "resolved" | "dismissed"
   ) => {
-    if (busyId) return;
-    setBusyId(reportId);
+    if (busyId || !currentUserId) return;
+    setBusyId(report.id);
 
     const { error } = await supabase
       .from("comment_reports")
       .update({ status: nextStatus })
-      .eq("id", reportId);
+      .eq("id", report.id);
 
     if (!error) {
       setReports((prev) =>
-        prev.map((r) => (r.id === reportId ? { ...r, status: nextStatus } : r))
+        prev.map((r) => (r.id === report.id ? { ...r, status: nextStatus } : r))
       );
+      if (nextStatus === "resolved") {
+        await writeLog(currentUserId, role, {
+          action_type: "resolve_report",
+          target_user_id: report.comment_author_id,
+          target_comment_id: report.comment_id,
+          details: `@${report.comment_author_username} yorumu raporu çözüldü`,
+        });
+      }
     }
     setBusyId(null);
   };
 
   const handleDeleteReportedComment = async (report: ReportEntry) => {
-    if (busyId) return;
+    if (busyId || !currentUserId) return;
     setBusyId(report.id);
 
     await supabase.from("comments").delete().eq("id", report.comment_id);
@@ -186,6 +275,13 @@ export default function AdminReportsPage() {
       .from("comment_reports")
       .update({ status: "resolved" })
       .eq("comment_id", report.comment_id);
+
+    await writeLog(currentUserId, role, {
+      action_type: "delete_comment",
+      target_user_id: report.comment_author_id,
+      target_comment_id: report.comment_id,
+      details: `Raporlanan yorum silindi (@${report.comment_author_username})`,
+    });
 
     setReports((prev) =>
       prev.map((r) =>
@@ -200,7 +296,7 @@ export default function AdminReportsPage() {
   if (loading) {
     return (
       <main className="max-w-5xl mx-auto px-6 py-12">
-        <p className="text-sm text-zinc-400">Moderasyon raporları yükleniyor...</p>
+        <p className="text-sm text-zinc-400">Moderasyon verileri yükleniyor...</p>
       </main>
     );
   }
@@ -230,175 +326,237 @@ export default function AdminReportsPage() {
       : reports.filter((r) => r.status === filterStatus);
 
   return (
-    <main className="max-w-5xl mx-auto px-6 py-10 text-zinc-200">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-        <div>
-          <Link
-            href="/"
-            className="text-xs text-amber-400 hover:underline inline-block mb-2"
-          >
-            ← Ana sayfaya dön
-          </Link>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white">
-            İçerik Moderasyon ve Raporlar
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Kullanıcılar tarafından bildirilen yorumları inceleyin, silin veya
-            raporu kapatın.
-          </p>
+    <main className="max-w-5xl mx-auto px-6 py-10 text-zinc-200 space-y-12">
+      <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+          <div>
+            <Link
+              href="/"
+              className="text-xs text-amber-400 hover:underline inline-block mb-2"
+            >
+              ← Ana sayfaya dön
+            </Link>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white">
+              İçerik Moderasyon ve Raporlar
+            </h1>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+              Kullanıcılar tarafından bildirilen yorumları inceleyin, silin veya
+              raporu kapatın.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {(
+              [
+                { key: "pending", label: "Bekleyen" },
+                { key: "resolved", label: "Çözüldü" },
+                { key: "dismissed", label: "Reddedildi" },
+                { key: "all", label: "Tümü" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterStatus(tab.key)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  filterStatus === tab.key
+                    ? "bg-amber-500 text-zinc-950"
+                    : "bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {(
-            [
-              { key: "pending", label: "Bekleyen" },
-              { key: "resolved", label: "Çözüldü" },
-              { key: "dismissed", label: "Reddedildi" },
-              { key: "all", label: "Tümü" },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilterStatus(tab.key)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                filterStatus === tab.key
-                  ? "bg-amber-500 text-zinc-950"
-                  : "bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        {visibleReports.length === 0 ? (
+          <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-10 text-center text-sm text-zinc-400">
+            Bu filtrede görüntülenecek rapor bulunmuyor.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {visibleReports.map((rep) => (
+              <article
+                key={rep.id}
+                className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 font-semibold">
+                      {rep.reason}
+                    </span>
+                    <span className="text-zinc-400">
+                      Raporlayan:{" "}
+                      <Link
+                        href={`/user/${encodeURIComponent(rep.reporter_username)}`}
+                        className="text-zinc-200 hover:text-amber-400 font-medium"
+                      >
+                        @{rep.reporter_username}
+                      </Link>
+                    </span>
+                    <span className="text-zinc-500">•</span>
+                    <span className="text-zinc-500">
+                      {new Date(rep.created_at).toLocaleString("tr-TR")}
+                    </span>
+                  </div>
 
-      {visibleReports.length === 0 ? (
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-10 text-center text-sm text-zinc-400">
-          Bu filtrede görüntülenecek rapor bulunmuyor.
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {visibleReports.map((rep) => (
-            <article
-              key={rep.id}
-              className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3 flex-wrap text-xs">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 font-semibold">
-                    {rep.reason}
-                  </span>
-                  <span className="text-zinc-400">
-                    Raporlayan:{" "}
-                    <Link
-                      href={`/user/${encodeURIComponent(rep.reporter_username)}`}
-                      className="text-zinc-200 hover:text-amber-400 font-medium"
-                    >
-                      @{rep.reporter_username}
-                    </Link>
-                  </span>
-                  <span className="text-zinc-500">•</span>
-                  <span className="text-zinc-500">
-                    {new Date(rep.created_at).toLocaleString("tr-TR")}
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wider text-[10px] ${
+                      rep.status === "pending"
+                        ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                        : rep.status === "resolved"
+                          ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                          : "bg-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    {rep.status === "pending"
+                      ? "Bekliyor"
+                      : rep.status === "resolved"
+                        ? "Çözüldü"
+                        : "Reddedildi"}
                   </span>
                 </div>
 
-                <span
-                  className={`px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wider text-[10px] ${
-                    rep.status === "pending"
-                      ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
-                      : rep.status === "resolved"
-                        ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                        : "bg-zinc-800 text-zinc-400"
-                  }`}
-                >
-                  {rep.status === "pending"
-                    ? "Bekliyor"
-                    : rep.status === "resolved"
-                      ? "Çözüldü"
-                      : "Reddedildi"}
-                </span>
-              </div>
+                {rep.details && (
+                  <p className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-3">
+                    <strong className="text-zinc-400">Not:</strong> {rep.details}
+                  </p>
+                )}
 
-              {rep.details && (
-                <p className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-3">
-                  <strong className="text-zinc-400">Not:</strong> {rep.details}
-                </p>
-              )}
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-sm">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 text-xs text-zinc-400 flex-wrap">
+                    <span>
+                      Yorum Sahibi:{" "}
+                      <Link
+                        href={`/user/${encodeURIComponent(
+                          rep.comment_author_username
+                        )}`}
+                        className="text-amber-400 hover:underline font-semibold"
+                      >
+                        @{rep.comment_author_username}
+                      </Link>
+                    </span>
+                    {rep.movie_id && (
+                      <Link
+                        href={`/movie/${rep.movie_id}`}
+                        className="text-zinc-400 hover:text-white underline"
+                      >
+                        {rep.movie_title || `Film #${rep.movie_id}`} →
+                      </Link>
+                    )}
+                  </div>
 
-              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-sm">
-                <div className="flex items-center justify-between gap-2 mb-1.5 text-xs text-zinc-400 flex-wrap">
-                  <span>
-                    Yorum Sahibi:{" "}
-                    <Link
-                      href={`/user/${encodeURIComponent(
-                        rep.comment_author_username
-                      )}`}
-                      className="text-amber-400 hover:underline font-semibold"
-                    >
-                      @{rep.comment_author_username}
-                    </Link>
-                  </span>
-                  {rep.movie_id && (
-                    <Link
-                      href={`/movie/${rep.movie_id}`}
-                      className="text-zinc-400 hover:text-white underline"
-                    >
-                      {rep.movie_title || `Film #${rep.movie_id}`} →
-                    </Link>
+                  {rep.comment_exists ? (
+                    <p className="text-zinc-200 whitespace-pre-line">
+                      {rep.comment_content}
+                    </p>
+                  ) : (
+                    <p className="text-zinc-500 italic text-xs">
+                      Bu yorum daha önce silinmiş.
+                    </p>
                   )}
                 </div>
 
-                {rep.comment_exists ? (
-                  <p className="text-zinc-200 whitespace-pre-line">
-                    {rep.comment_content}
-                  </p>
-                ) : (
-                  <p className="text-zinc-500 italic text-xs">
-                    Bu yorum daha önce silinmiş.
-                  </p>
-                )}
+                <div className="flex items-center justify-end gap-2.5 pt-1 flex-wrap">
+                  {rep.comment_exists && (
+                    <button
+                      type="button"
+                      disabled={busyId === rep.id}
+                      onClick={() => handleDeleteReportedComment(rep)}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white transition disabled:opacity-50 cursor-pointer"
+                    >
+                      Yorumu Sil ve Çöz
+                    </button>
+                  )}
+
+                  {rep.status !== "resolved" && (
+                    <button
+                      type="button"
+                      disabled={busyId === rep.id}
+                      onClick={() => handleUpdateStatus(rep, "resolved")}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      Çözüldü İşaretle
+                    </button>
+                  )}
+
+                  {rep.status !== "dismissed" && (
+                    <button
+                      type="button"
+                      disabled={busyId === rep.id}
+                      onClick={() => handleUpdateStatus(rep, "dismissed")}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      Raporu Reddet
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Moderasyon İşlem Kayıtları */}
+      <section className="border-t border-zinc-800 pt-10">
+        <h2 className="text-xl font-bold text-white mb-1">
+          Moderasyon İşlem Kayıtları
+        </h2>
+        <p className="text-xs text-zinc-400 mb-6">
+          Admin ve moderatörlerin gerçekleştirdiği ban, rol ve silme
+          eylemlerinin son kayıtları.
+        </p>
+
+        {logs.length === 0 ? (
+          <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-8 text-center text-sm text-zinc-400">
+            Henüz moderasyon işlemi kaydedilmemiş.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {logs.map((item) => (
+              <div
+                key={item.id}
+                className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-amber-400">
+                      {ACTION_LABELS[item.action_type] || item.action_type}
+                    </span>
+                    <span className="text-zinc-500">•</span>
+                    <span className="text-zinc-200 font-medium">
+                      @{item.actor_username}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 uppercase text-[10px]">
+                      {item.actor_role}
+                    </span>
+                    {item.target_username && (
+                      <>
+                        <span className="text-zinc-500">→</span>
+                        <Link
+                          href={`/user/${encodeURIComponent(
+                            item.target_username
+                          )}`}
+                          className="text-rose-300 hover:underline font-medium"
+                        >
+                          @{item.target_username}
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                  {item.details && (
+                    <p className="text-zinc-400">{item.details}</p>
+                  )}
+                </div>
+                <span className="text-zinc-500 shrink-0">
+                  {new Date(item.created_at).toLocaleString("tr-TR")}
+                </span>
               </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-1 flex-wrap">
-                {rep.comment_exists && (
-                  <button
-                    type="button"
-                    disabled={busyId === rep.id}
-                    onClick={() => handleDeleteReportedComment(rep)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white transition disabled:opacity-50 cursor-pointer"
-                  >
-                    Yorumu Sil ve Çöz
-                  </button>
-                )}
-
-                {rep.status !== "resolved" && (
-                  <button
-                    type="button"
-                    disabled={busyId === rep.id}
-                    onClick={() => handleUpdateStatus(rep.id, "resolved")}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 transition disabled:opacity-50 cursor-pointer"
-                  >
-                    Çözüldü İşaretle
-                  </button>
-                )}
-
-                {rep.status !== "dismissed" && (
-                  <button
-                    type="button"
-                    disabled={busyId === rep.id}
-                    onClick={() => handleUpdateStatus(rep.id, "dismissed")}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition disabled:opacity-50 cursor-pointer"
-                  >
-                    Raporu Reddet
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </section>
     </main>
   );
 }

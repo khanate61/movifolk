@@ -45,6 +45,7 @@ export default function PublicUserProfilePage() {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("kullanici");
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>("user");
+  const [currentUserBanned, setCurrentUserBanned] = useState<boolean>(false);
 
   const [profile, setProfile] = useState<{
     id: string;
@@ -54,6 +55,8 @@ export default function PublicUserProfilePage() {
   } | null>(null);
   const [isOwnProfile, setIsOwnProfile] = useState(false);
   const [banActionLoading, setBanActionLoading] = useState(false);
+  const [roleActionLoading, setRoleActionLoading] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const [friendship, setFriendship] = useState<FriendshipRelation | null>(null);
   const [friendsList, setFriendsList] = useState<PublicFriendItem[]>([]);
@@ -66,6 +69,30 @@ export default function PublicUserProfilePage() {
   const [notFound, setNotFound] = useState(false);
 
   const supabase = createClient();
+
+  const writeModerationLog = async (payload: {
+    action_type:
+      | "ban_user"
+      | "unban_user"
+      | "delete_comment"
+      | "set_role_moderator"
+      | "set_role_user";
+    target_user_id?: string | null;
+    target_comment_id?: string | null;
+    details?: string | null;
+  }) => {
+    if (!currentUserId) return;
+    if (currentUserRole !== "admin" && currentUserRole !== "moderator") return;
+
+    await supabase.from("moderation_logs").insert({
+      actor_id: currentUserId,
+      actor_role: currentUserRole,
+      action_type: payload.action_type,
+      target_user_id: payload.target_user_id ?? null,
+      target_comment_id: payload.target_comment_id ?? null,
+      details: payload.details ?? null,
+    });
+  };
 
   useEffect(() => {
     async function loadUserProfile() {
@@ -103,11 +130,12 @@ export default function PublicUserProfilePage() {
       if (loggedUserId) {
         const { data: myProf } = await supabase
           .from("profiles")
-          .select("username, role")
+          .select("username, role, is_banned")
           .eq("id", loggedUserId)
           .maybeSingle();
         if (myProf?.username) setCurrentUsername(myProf.username);
         if (myProf?.role) setCurrentUserRole(myProf.role as UserRole);
+        setCurrentUserBanned(Boolean(myProf?.is_banned));
       }
 
       const [
@@ -244,8 +272,20 @@ export default function PublicUserProfilePage() {
     loadUserProfile();
   }, [rawUsername]);
 
+  const canModerateTarget =
+    !currentUserBanned &&
+    !isOwnProfile &&
+    (currentUserRole === "admin" ||
+      (currentUserRole === "moderator" && profile?.role === "user"));
+
+  const canManageModeratorRole =
+    !currentUserBanned &&
+    !isOwnProfile &&
+    currentUserRole === "admin" &&
+    profile?.role !== "admin";
+
   const handleToggleLike = async (commentId: string) => {
-    if (!currentUserId) return;
+    if (!currentUserId || currentUserBanned) return;
     const target = reviews.find((r) => r.id === commentId);
     if (!target) return;
 
@@ -278,6 +318,8 @@ export default function PublicUserProfilePage() {
   };
 
   const handleDeleteReview = async (commentId: string) => {
+    if (currentUserBanned) return;
+    const targetReview = reviews.find((r) => r.id === commentId);
     const { error } = await supabase
       .from("comments")
       .delete()
@@ -285,20 +327,20 @@ export default function PublicUserProfilePage() {
 
     if (!error) {
       setReviews((prev) => prev.filter((r) => r.id !== commentId));
+      await writeModerationLog({
+        action_type: "delete_comment",
+        target_user_id: targetReview?.user_id ?? null,
+        target_comment_id: commentId,
+        details: `@${profile?.username || "kullanici"} profilindeki yorum silindi`,
+      });
     }
   };
 
   const handleToggleBan = async () => {
-    if (
-      !profile ||
-      isOwnProfile ||
-      currentUserRole !== "admin" ||
-      banActionLoading
-    ) {
-      return;
-    }
+    if (!profile || !canModerateTarget || banActionLoading) return;
 
     setBanActionLoading(true);
+    setActionNotice(null);
     const nextBannedState = !profile.is_banned;
 
     const { error } = await supabase
@@ -308,13 +350,64 @@ export default function PublicUserProfilePage() {
 
     if (!error) {
       setProfile({ ...profile, is_banned: nextBannedState });
+      await writeModerationLog({
+        action_type: nextBannedState ? "ban_user" : "unban_user",
+        target_user_id: profile.id,
+        details: nextBannedState
+          ? `@${profile.username} hesabı askıya alındı`
+          : `@${profile.username} hesabının askıya alınması kaldırıldı`,
+      });
+      setActionNotice(
+        nextBannedState
+          ? `@${profile.username} hesabı askıya alındı.`
+          : `@${profile.username} hesabının askıya alınması kaldırıldı.`
+      );
+    } else {
+      setActionNotice("İşlem sırasında bir hata oluştu.");
     }
 
     setBanActionLoading(false);
   };
 
+  const handleToggleModeratorRole = async () => {
+    if (!profile || !canManageModeratorRole || roleActionLoading) return;
+
+    setRoleActionLoading(true);
+    setActionNotice(null);
+    const nextRole: UserRole =
+      profile.role === "moderator" ? "user" : "moderator";
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({ role: nextRole })
+      .eq("id", profile.id);
+
+    if (!error) {
+      setProfile({ ...profile, role: nextRole });
+      await writeModerationLog({
+        action_type:
+          nextRole === "moderator" ? "set_role_moderator" : "set_role_user",
+        target_user_id: profile.id,
+        details:
+          nextRole === "moderator"
+            ? `@${profile.username} moderatör yapıldı`
+            : `@${profile.username} moderatörlük yetkisi alındı`,
+      });
+      setActionNotice(
+        nextRole === "moderator"
+          ? `@${profile.username} artık moderatör.`
+          : `@${profile.username} normal kullanıcı rolüne döndürüldü.`
+      );
+    } else {
+      setActionNotice("Rol güncellenirken bir hata oluştu.");
+    }
+
+    setRoleActionLoading(false);
+  };
+
   const handleSendFriendRequest = async () => {
-    if (!currentUserId || !profile || friendActionLoading) return;
+    if (!currentUserId || !profile || friendActionLoading || currentUserBanned)
+      return;
     setFriendActionLoading(true);
 
     const { data, error } = await supabase
@@ -334,7 +427,7 @@ export default function PublicUserProfilePage() {
   };
 
   const handleAcceptFriendRequest = async () => {
-    if (!friendship || friendActionLoading) return;
+    if (!friendship || friendActionLoading || currentUserBanned) return;
     setFriendActionLoading(true);
 
     const { error } = await supabase
@@ -363,7 +456,7 @@ export default function PublicUserProfilePage() {
   };
 
   const handleRemoveFriendship = async () => {
-    if (!friendship || friendActionLoading) return;
+    if (!friendship || friendActionLoading || currentUserBanned) return;
     setFriendActionLoading(true);
 
     const wasAccepted = friendship.status === "accepted";
@@ -450,12 +543,12 @@ export default function PublicUserProfilePage() {
                 </span>
               )}
               {profile.is_banned && (
-                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30">
-                  Banlı
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                  Askıya Alındı
                 </span>
               )}
 
-              {currentUserRole === "admin" && !isOwnProfile && (
+              {canModerateTarget && (
                 <button
                   type="button"
                   disabled={banActionLoading}
@@ -469,8 +562,27 @@ export default function PublicUserProfilePage() {
                   {banActionLoading
                     ? "İşleniyor..."
                     : profile.is_banned
-                      ? "Banı Kaldır"
-                      : "Kullanıcıyı Banla"}
+                      ? "Askıyı Kaldır"
+                      : "Hesabı Askıya Al"}
+                </button>
+              )}
+
+              {canManageModeratorRole && (
+                <button
+                  type="button"
+                  disabled={roleActionLoading}
+                  onClick={handleToggleModeratorRole}
+                  className={`text-xs px-3 py-1.5 rounded-lg font-semibold border transition disabled:opacity-50 cursor-pointer ${
+                    profile.role === "moderator"
+                      ? "bg-zinc-800 text-zinc-200 border-zinc-700 hover:bg-zinc-700"
+                      : "bg-sky-500/15 text-sky-400 border-sky-500/30 hover:bg-sky-500/25"
+                  }`}
+                >
+                  {roleActionLoading
+                    ? "Güncelleniyor..."
+                    : profile.role === "moderator"
+                      ? "Moderatörlüğü Al"
+                      : "Moderatör Yap"}
                 </button>
               )}
 
@@ -488,6 +600,10 @@ export default function PublicUserProfilePage() {
                 >
                   Arkadaş Eklemek İçin Giriş Yap
                 </Link>
+              ) : currentUserBanned ? (
+                <span className="text-xs bg-rose-500/10 text-rose-400 border border-rose-500/20 px-3 py-1.5 rounded-lg">
+                  Askıya alınan hesaplar arkadaş ekleyemez
+                </span>
               ) : !friendship ? (
                 <button
                   type="button"
@@ -557,7 +673,14 @@ export default function PublicUserProfilePage() {
                 </button>
               )}
             </div>
-            <p className="text-sm text-zinc-400 mt-1">Movifolk Üyesi</p>
+            <p className="text-sm text-zinc-400 mt-1">
+              {profile.is_banned
+                ? "Hesap Askıya Alındı • Ziyaretçi Görünümü"
+                : "Movifolk Üyesi"}
+            </p>
+            {actionNotice && (
+              <p className="text-xs text-amber-400 mt-1.5">{actionNotice}</p>
+            )}
           </div>
         </div>
 
@@ -657,8 +780,8 @@ export default function PublicUserProfilePage() {
                 <ReviewCard
                   key={review.id}
                   review={review}
-                  currentUserId={currentUserId}
-                  currentUserRole={currentUserRole}
+                  currentUserId={currentUserBanned ? null : currentUserId}
+                  currentUserRole={currentUserBanned ? "user" : currentUserRole}
                   showAuthor={false}
                   onToggleLike={handleToggleLike}
                   onDelete={handleDeleteReview}

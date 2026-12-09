@@ -36,6 +36,7 @@ export default function ProfilePage() {
   const [userId, setUserId] = useState<string>("");
   const [username, setUsername] = useState<string>("");
   const [role, setRole] = useState<UserRole>("user");
+  const [isBanned, setIsBanned] = useState<boolean>(false);
   const [email, setEmail] = useState<string>("");
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -67,7 +68,7 @@ export default function ProfilePage() {
       ] = await Promise.all([
         supabase
           .from("profiles")
-          .select("username, role")
+          .select("username, role, is_banned")
           .eq("id", user.id)
           .maybeSingle(),
         supabase
@@ -93,6 +94,7 @@ export default function ProfilePage() {
         profileData?.username || user.email?.split("@")[0] || "kullanici";
       setUsername(resolvedUsername);
       setRole((profileData?.role as UserRole) || "user");
+      setIsBanned(Boolean(profileData?.is_banned));
 
       const loadedWatchlist = watchlistData || [];
       const rawComments = commentsData || [];
@@ -199,6 +201,7 @@ export default function ProfilePage() {
   }, []);
 
   const handleRemoveWatchlist = async (id: string) => {
+    if (isBanned) return;
     const { error } = await supabase.from("watchlist").delete().eq("id", id);
     if (!error) {
       setWatchlist((prev) => prev.filter((item) => item.id !== id));
@@ -206,7 +209,7 @@ export default function ProfilePage() {
   };
 
   const handleToggleLike = async (commentId: string) => {
-    if (!userId) return;
+    if (!userId || isBanned) return;
     const target = reviews.find((r) => r.id === commentId);
     if (!target) return;
 
@@ -242,6 +245,7 @@ export default function ProfilePage() {
     commentId: string,
     updated: { content: string; rating: number; watched_date: string | null }
   ) => {
+    if (isBanned) return;
     const { error } = await supabase
       .from("comments")
       .update(updated)
@@ -255,6 +259,7 @@ export default function ProfilePage() {
   };
 
   const handleDeleteReview = async (id: string) => {
+    if (isBanned) return;
     const { error } = await supabase.from("comments").delete().eq("id", id);
     if (!error) {
       setReviews((prev) => prev.filter((item) => item.id !== id));
@@ -262,6 +267,7 @@ export default function ProfilePage() {
   };
 
   const handleAcceptFriend = async (id: string) => {
+    if (isBanned) return;
     const { error } = await supabase
       .from("friendships")
       .update({ status: "accepted" })
@@ -275,6 +281,7 @@ export default function ProfilePage() {
   };
 
   const handleDeleteFriendship = async (id: string) => {
+    if (isBanned) return;
     const { error } = await supabase.from("friendships").delete().eq("id", id);
     if (!error) {
       setFriendships((prev) => prev.filter((f) => f.id !== id));
@@ -299,6 +306,19 @@ export default function ProfilePage() {
 
   return (
     <main className="min-h-screen bg-neutral-950 text-white p-6 md:p-10 max-w-6xl mx-auto">
+      {isBanned && (
+        <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 mb-6">
+          <p className="text-sm font-semibold text-rose-400">
+            Hesabınız Askıya Alındı
+          </p>
+          <p className="text-xs text-zinc-300 mt-0.5">
+            Hesabınız silinmedi ancak kurallar gereği ziyaretçi moduna
+            alındınız; içerik ekleme, düzenleme, beğeni, liste ve arkadaşlık
+            işlemleri kapalıdır.
+          </p>
+        </div>
+      )}
+
       {/* Profil Üst Kartı */}
       <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-6 md:p-8 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
@@ -311,6 +331,16 @@ export default function ProfilePage() {
               {role === "admin" && (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30">
                   Admin
+                </span>
+              )}
+              {role === "moderator" && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                  Moderatör
+                </span>
+              )}
+              {isBanned && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                  Askıya Alındı
                 </span>
               )}
             </div>
@@ -385,7 +415,7 @@ export default function ProfilePage() {
           }`}
         >
           <span>Arkadaşlarım ({acceptedFriends.length})</span>
-          {incomingRequests.length > 0 && (
+          {!isBanned && incomingRequests.length > 0 && (
             <span className="text-[11px] font-bold bg-amber-500 text-zinc-950 px-2 py-0.5 rounded-full">
               +{incomingRequests.length}
             </span>
@@ -411,7 +441,8 @@ export default function ProfilePage() {
                 <ReviewCard
                   key={review.id}
                   review={review}
-                  currentUserId={userId}
+                  currentUserId={isBanned ? null : userId}
+                  currentUserRole={isBanned ? "user" : role}
                   showAuthor={false}
                   onToggleLike={handleToggleLike}
                   onUpdate={handleUpdateReview}
@@ -464,12 +495,14 @@ export default function ProfilePage() {
                     </h2>
                   </Link>
 
-                  <button
-                    onClick={() => handleRemoveWatchlist(item.id)}
-                    className="w-full py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-red-500/10 text-zinc-400 hover:text-red-400 border border-zinc-800 hover:border-red-500/30 transition cursor-pointer"
-                  >
-                    Listeden Çıkar
-                  </button>
+                  {!isBanned && (
+                    <button
+                      onClick={() => handleRemoveWatchlist(item.id)}
+                      className="w-full py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-red-500/10 text-zinc-400 hover:text-red-400 border border-zinc-800 hover:border-red-500/30 transition cursor-pointer"
+                    >
+                      Listeden Çıkar
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -480,7 +513,7 @@ export default function ProfilePage() {
       {/* Sekme 3: Arkadaşlarım */}
       {activeTab === "friends" && (
         <div className="space-y-8">
-          {incomingRequests.length > 0 && (
+          {!isBanned && incomingRequests.length > 0 && (
             <div>
               <h2 className="text-sm uppercase tracking-wider text-amber-400 font-semibold mb-3">
                 Gelen Arkadaşlık İstekleri ({incomingRequests.length})
@@ -582,20 +615,22 @@ export default function ProfilePage() {
                       </div>
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteFriendship(friend.id)}
-                      className="text-xs text-zinc-500 hover:text-rose-400 px-2.5 py-1 rounded-lg hover:bg-rose-500/10 transition shrink-0 cursor-pointer"
-                    >
-                      Çıkar
-                    </button>
+                    {!isBanned && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteFriendship(friend.id)}
+                        className="text-xs text-zinc-500 hover:text-rose-400 px-2.5 py-1 rounded-lg hover:bg-rose-500/10 transition shrink-0 cursor-pointer"
+                      >
+                        Çıkar
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          {sentRequests.length > 0 && (
+          {!isBanned && sentRequests.length > 0 && (
             <div>
               <h2 className="text-sm uppercase tracking-wider text-zinc-500 font-semibold mb-3">
                 Gönderilen İstekler ({sentRequests.length})

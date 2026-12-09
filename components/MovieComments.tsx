@@ -17,6 +17,70 @@ interface MovieCommentsProps {
   releaseYear?: string | null;
 }
 
+const BLOCKED_TERMS = [
+  "amk",
+  "aq",
+  "orospu",
+  "piç",
+  "pic",
+  "siktir",
+  "sikik",
+  "yarrak",
+  "göt",
+  "got",
+  "kahpe",
+  "şerefsiz",
+  "serefsiz",
+  "puşt",
+  "pust",
+  "pezevenk",
+  "ibne",
+  "fahişe",
+  "fahise",
+  "fuck",
+  "shit",
+  "bitch",
+  "asshole",
+];
+
+const LINK_PATTERN = /(https?:\/\/|www\.|t\.me\/|discord\.gg\/)/i;
+
+function normalizeForFilter(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/ı/g, "i")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ş/g, "s")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/[^a-z0-9\s]/g, " ");
+}
+
+function validateReviewContent(rawText: string): string | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return "Lütfen bir inceleme metni yazın.";
+  }
+
+  if (LINK_PATTERN.test(trimmed)) {
+    return "İncelemelerde dış bağlantı (link) paylaşımına izin verilmemektedir.";
+  }
+
+  const normalized = normalizeForFilter(trimmed);
+  const words = normalized.split(/\s+/).filter(Boolean);
+
+  for (const word of words) {
+    for (const blocked of BLOCKED_TERMS) {
+      if (word === blocked || word.startsWith(blocked)) {
+        return "İncelemeniz topluluk kurallarına aykırı ifadeler içeriyor. Lütfen dilinizi düzenleyin.";
+      }
+    }
+  }
+
+  return null;
+}
+
 export default function MovieComments({
   movieId,
   movieTitle,
@@ -131,8 +195,14 @@ export default function MovieComments({
     e.preventDefault();
     if (!userId || !content.trim() || isBanned) return;
 
-    setSubmitting(true);
     setErrorMsg(null);
+    const validationError = validateReviewContent(content);
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+
+    setSubmitting(true);
 
     const todayStr = new Date().toISOString().split("T")[0];
 
@@ -195,6 +265,18 @@ export default function MovieComments({
     commentId: string,
     updated: { content: string; rating: number; watched_date: string | null }
   ) => {
+    if (isBanned) {
+      setErrorMsg("Banlı hesaplar inceleme güncelleyemez.");
+      return;
+    }
+
+    const validationError = validateReviewContent(updated.content);
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+
+    setErrorMsg(null);
     const { error } = await supabase
       .from("comments")
       .update({
@@ -311,7 +393,10 @@ export default function MovieComments({
             <div className="relative">
               <textarea
                 value={content}
-                onChange={(e) => setContent(e.target.value.slice(0, 1000))}
+                onChange={(e) => {
+                  setContent(e.target.value.slice(0, 1000));
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 placeholder={`${movieTitle} hakkında düşüncelerini paylaş...`}
                 required
                 className="w-full bg-neutral-950/90 p-4 rounded-xl text-sm text-white placeholder-neutral-500 resize-none border border-neutral-800 focus:outline-none focus:border-amber-500/60 transition-colors"

@@ -24,6 +24,18 @@ interface ReportEntry {
   movie_title: string | null;
 }
 
+interface ContactMessageEntry {
+  id: string;
+  sender_id: string | null;
+  sender_username: string | null;
+  category: string;
+  email: string | null;
+  target_url: string | null;
+  message: string;
+  status: "pending" | "resolved" | "dismissed";
+  created_at: string;
+}
+
 interface ModerationLogEntry {
   id: string;
   actor_id: string;
@@ -42,7 +54,7 @@ const ACTION_LABELS: Record<string, string> = {
   delete_comment: "Yorum Silme",
   set_role_moderator: "Moderatör Yetkisi Verme",
   set_role_user: "Moderatör Yetkisi Alma",
-  resolve_report: "Rapor Çözümleme",
+  resolve_report: "Rapor / Bildirim Çözümleme",
 };
 
 export default function AdminReportsPage() {
@@ -52,6 +64,9 @@ export default function AdminReportsPage() {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [role, setRole] = useState<UserRole>("user");
   const [reports, setReports] = useState<ReportEntry[]>([]);
+  const [contactMessages, setContactMessages] = useState<
+    ContactMessageEntry[]
+  >([]);
   const [logs, setLogs] = useState<ModerationLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -86,6 +101,51 @@ export default function AdminReportsPage() {
     });
   };
 
+  const refreshLogs = async () => {
+    const { data: rawLogs } = await supabase
+      .from("moderation_logs")
+      .select(
+        "id, actor_id, actor_role, action_type, target_user_id, details, created_at"
+      )
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    const logList = rawLogs || [];
+    const userIds = Array.from(
+      new Set([
+        ...logList.map((l: any) => l.actor_id).filter(Boolean),
+        ...logList.map((l: any) => l.target_user_id).filter(Boolean),
+      ])
+    );
+
+    const usernameMap: Record<string, string> = {};
+    if (userIds.length > 0) {
+      const { data: profilesData } = await supabase
+        .from("profiles")
+        .select("id, username")
+        .in("id", userIds);
+      for (const p of profilesData || []) {
+        if (p.username) usernameMap[p.id] = p.username;
+      }
+    }
+
+    setLogs(
+      logList.map((l: any) => ({
+        id: l.id,
+        actor_id: l.actor_id,
+        actor_username: usernameMap[l.actor_id] || "yetkili",
+        actor_role: (l.actor_role as UserRole) || "moderator",
+        action_type: l.action_type,
+        target_user_id: l.target_user_id || null,
+        target_username: l.target_user_id
+          ? usernameMap[l.target_user_id] || "kullanici"
+          : null,
+        details: l.details || null,
+        created_at: l.created_at,
+      }))
+    );
+  };
+
   useEffect(() => {
     let active = true;
 
@@ -118,24 +178,33 @@ export default function AdminReportsPage() {
         return;
       }
 
-      const [{ data: rawReports }, { data: rawLogs }] = await Promise.all([
-        supabase
-          .from("comment_reports")
-          .select(
-            "id, comment_id, reporter_id, reason, details, status, created_at"
-          )
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("moderation_logs")
-          .select(
-            "id, actor_id, actor_role, action_type, target_user_id, details, created_at"
-          )
-          .order("created_at", { ascending: false })
-          .limit(50),
-      ]);
+      const [{ data: rawReports }, { data: rawMessages }, { data: rawLogs }] =
+        await Promise.all([
+          supabase
+            .from("comment_reports")
+            .select(
+              "id, comment_id, reporter_id, reason, details, status, created_at"
+            )
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("contact_messages")
+            .select(
+              "id, sender_id, category, email, target_url, message, status, created_at"
+            )
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("moderation_logs")
+            .select(
+              "id, actor_id, actor_role, action_type, target_user_id, details, created_at"
+            )
+            .order("created_at", { ascending: false })
+            .limit(50),
+        ]);
 
       const reportList = rawReports || [];
+      const messageList = rawMessages || [];
       const logList = rawLogs || [];
+
       const commentIds = Array.from(
         new Set(reportList.map((r: any) => r.comment_id).filter(Boolean))
       );
@@ -172,6 +241,7 @@ export default function AdminReportsPage() {
           ...Object.values(commentMap)
             .map((c) => c.user_id)
             .filter(Boolean),
+          ...messageList.map((m: any) => m.sender_id).filter(Boolean),
           ...logList.map((l: any) => l.actor_id).filter(Boolean),
           ...logList.map((l: any) => l.target_user_id).filter(Boolean),
         ])
@@ -212,6 +282,21 @@ export default function AdminReportsPage() {
         };
       });
 
+      const mappedMessages: ContactMessageEntry[] = messageList.map((m: any) => ({
+        id: m.id,
+        sender_id: m.sender_id || null,
+        sender_username: m.sender_id
+          ? usernameMap[m.sender_id] || "kullanici"
+          : null,
+        category: m.category,
+        email: m.email || null,
+        target_url: m.target_url || null,
+        message: m.message,
+        status:
+          (m.status as "pending" | "resolved" | "dismissed") || "pending",
+        created_at: m.created_at,
+      }));
+
       const mappedLogs: ModerationLogEntry[] = logList.map((l: any) => ({
         id: l.id,
         actor_id: l.actor_id,
@@ -228,6 +313,7 @@ export default function AdminReportsPage() {
 
       if (!active) return;
       setReports(mappedReports);
+      setContactMessages(mappedMessages);
       setLogs(mappedLogs);
       setLoading(false);
     }
@@ -261,6 +347,7 @@ export default function AdminReportsPage() {
           target_comment_id: report.comment_id,
           details: `@${report.comment_author_username} yorumu raporu çözüldü`,
         });
+        await refreshLogs();
       }
     }
     setBusyId(null);
@@ -290,6 +377,36 @@ export default function AdminReportsPage() {
           : r
       )
     );
+    await refreshLogs();
+    setBusyId(null);
+  };
+
+  const handleUpdateContactStatus = async (
+    msgItem: ContactMessageEntry,
+    nextStatus: "resolved" | "dismissed"
+  ) => {
+    if (busyId || !currentUserId) return;
+    setBusyId(msgItem.id);
+
+    const { error } = await supabase
+      .from("contact_messages")
+      .update({ status: nextStatus })
+      .eq("id", msgItem.id);
+
+    if (!error) {
+      setContactMessages((prev) =>
+        prev.map((m) => (m.id === msgItem.id ? { ...m, status: nextStatus } : m))
+      );
+      if (nextStatus === "resolved") {
+        await writeLog(currentUserId, role, {
+          action_type: "resolve_report",
+          target_user_id: msgItem.sender_id,
+          details: `İletişim bildirimi çözüldü: ${msgItem.category}`,
+        });
+        await refreshLogs();
+      }
+    }
+
     setBusyId(null);
   };
 
@@ -325,8 +442,14 @@ export default function AdminReportsPage() {
       ? reports
       : reports.filter((r) => r.status === filterStatus);
 
+  const visibleMessages =
+    filterStatus === "all"
+      ? contactMessages
+      : contactMessages.filter((m) => m.status === filterStatus);
+
   return (
     <main className="max-w-5xl mx-auto px-6 py-10 text-zinc-200 space-y-12">
+      {/* Yorum Raporları */}
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div>
@@ -372,7 +495,7 @@ export default function AdminReportsPage() {
 
         {visibleReports.length === 0 ? (
           <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-10 text-center text-sm text-zinc-400">
-            Bu filtrede görüntülenecek rapor bulunmuyor.
+            Bu filtrede görüntülenecek yorum raporu bulunmuyor.
           </div>
         ) : (
           <div className="space-y-4">
@@ -497,6 +620,111 @@ export default function AdminReportsPage() {
           </div>
         )}
       </div>
+
+      {/* İletişim ve Talep Bildirimleri */}
+      <section className="border-t border-zinc-800 pt-10">
+        <h2 className="text-xl font-bold text-white mb-1">
+          İletişim ve Talep Bildirimleri
+        </h2>
+        <p className="text-xs text-zinc-400 mb-6">
+          /contact formundan gönderilen kural ihlali, KVKK/telif ve destek
+          bildirimleri.
+        </p>
+
+        {visibleMessages.length === 0 ? (
+          <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-8 text-center text-sm text-zinc-400">
+            Bu filtrede görüntülenecek iletişim bildirimi bulunmuyor.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {visibleMessages.map((msgItem) => (
+              <article
+                key={msgItem.id}
+                className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 font-semibold">
+                      {msgItem.category}
+                    </span>
+                    {msgItem.sender_username && (
+                      <Link
+                        href={`/user/${encodeURIComponent(
+                          msgItem.sender_username
+                        )}`}
+                        className="text-zinc-200 hover:text-amber-400 font-medium"
+                      >
+                        @{msgItem.sender_username}
+                      </Link>
+                    )}
+                    {msgItem.email && (
+                      <span className="text-zinc-400">{msgItem.email}</span>
+                    )}
+                    <span className="text-zinc-500">•</span>
+                    <span className="text-zinc-500">
+                      {new Date(msgItem.created_at).toLocaleString("tr-TR")}
+                    </span>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wider text-[10px] ${
+                      msgItem.status === "pending"
+                        ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                        : msgItem.status === "resolved"
+                          ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                          : "bg-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    {msgItem.status === "pending"
+                      ? "Bekliyor"
+                      : msgItem.status === "resolved"
+                        ? "Çözüldü"
+                        : "Reddedildi"}
+                  </span>
+                </div>
+
+                {msgItem.target_url && (
+                  <p className="text-xs text-amber-400 break-all">
+                    Bağlantı: {msgItem.target_url}
+                  </p>
+                )}
+
+                <p className="text-sm text-zinc-200 bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 whitespace-pre-line">
+                  {msgItem.message}
+                </p>
+
+                <div className="flex items-center justify-end gap-2.5 pt-1 flex-wrap">
+                  {msgItem.status !== "resolved" && (
+                    <button
+                      type="button"
+                      disabled={busyId === msgItem.id}
+                      onClick={() =>
+                        handleUpdateContactStatus(msgItem, "resolved")
+                      }
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      Çözüldü İşaretle
+                    </button>
+                  )}
+
+                  {msgItem.status !== "dismissed" && (
+                    <button
+                      type="button"
+                      disabled={busyId === msgItem.id}
+                      onClick={() =>
+                        handleUpdateContactStatus(msgItem, "dismissed")
+                      }
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      Reddet
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Moderasyon İşlem Kayıtları */}
       <section className="border-t border-zinc-800 pt-10">

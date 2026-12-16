@@ -3,15 +3,17 @@ import { createClient } from "@supabase/supabase-js";
 import WatchlistButton from "../../../components/WatchlistButton";
 import MovieComments from "../../../components/MovieComments";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 86400;
 
 async function getMovieDetails(id: string) {
   const apiKey = process.env.TMDB_API_KEY;
   const baseUrl = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
 
+  if (!apiKey) return null;
+
   const res = await fetch(
     `${baseUrl}/movie/${id}?api_key=${apiKey}&language=tr-TR&append_to_response=credits,videos`,
-    { cache: "no-store" }
+    { next: { revalidate: 86400 } }
   );
 
   if (!res.ok) return null;

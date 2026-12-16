@@ -4,7 +4,7 @@ import Link from "next/link";
 import HomeActivityFeed from "@/components/HomeActivityFeed";
 import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 const GENRE_NAMES: Record<string, string> = {
   "28": "Aksiyon",
@@ -24,9 +24,11 @@ async function searchMovies(query: string) {
   const apiKey = process.env.TMDB_API_KEY;
   const baseUrl = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
 
+  if (!apiKey) return [];
+
   const res = await fetch(
     `${baseUrl}/search/movie?api_key=${apiKey}&language=tr-TR&query=${encodeURIComponent(query)}&include_adult=false`,
-    { cache: "no-store" }
+    { next: { revalidate: 3600 } }
   );
 
   if (!res.ok) return [];
@@ -38,9 +40,11 @@ async function getMoviesByGenre(genreId: string) {
   const apiKey = process.env.TMDB_API_KEY;
   const baseUrl = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
 
+  if (!apiKey) return [];
+
   const res = await fetch(
     `${baseUrl}/discover/movie?api_key=${apiKey}&language=tr-TR&sort_by=popularity.desc&with_genres=${encodeURIComponent(genreId)}&include_adult=false`,
-    { cache: "no-store" }
+    { next: { revalidate: 3600 } }
   );
 
   if (!res.ok) return [];

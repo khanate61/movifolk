@@ -1,25 +1,26 @@
 import Link from "next/link";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 86400;
 
 async function getPersonDetails(id: string) {
   const apiKey = process.env.TMDB_API_KEY;
   const baseUrl = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
 
+  if (!apiKey) return null;
+
   const res = await fetch(
     `${baseUrl}/person/${id}?api_key=${apiKey}&language=tr-TR&append_to_response=movie_credits`,
-    { cache: "no-store" }
+    { next: { revalidate: 86400 } }
   );
 
   if (!res.ok) return null;
   const person = await res.json();
 
-  // Türkçe biyografi boşsa İngilizce biyografiyi yedek olarak çek
   if (!person.biography) {
     try {
       const enRes = await fetch(
         `${baseUrl}/person/${id}?api_key=${apiKey}&language=en-US`,
-        { cache: "no-store" }
+        { next: { revalidate: 86400 } }
       );
       if (enRes.ok) {
         const enData = await enRes.json();
@@ -49,7 +50,8 @@ export async function generateMetadata({
 
   return {
     title: `${person.name} | Movifolk`,
-    description: person.biography?.slice(0, 160) || `${person.name} filmleri ve biyografisi`,
+    description:
+      person.biography?.slice(0, 160) || `${person.name} filmleri ve biyografisi`,
   };
 }
 
@@ -86,7 +88,6 @@ export default async function PersonPage({
     );
   }
 
-  // Aynı filmde birden fazla rol varsa tekilleştir ve popülerliğe göre sırala
   const uniqueMoviesMap = new Map<number, any>();
   const rawCast = person.movie_credits?.cast || [];
 
@@ -114,7 +115,6 @@ export default async function PersonPage({
         ← Ana Sayfaya Dön
       </Link>
 
-      {/* Üst Bilgi ve Biyografi */}
       <div className="flex flex-col md:flex-row gap-8 lg:gap-12 mb-14">
         <div className="w-full sm:w-64 md:w-72 shrink-0">
           {person.profile_path ? (
@@ -135,7 +135,6 @@ export default async function PersonPage({
             {person.name}
           </h1>
 
-          {/* Kişisel Bilgiler */}
           <div className="flex flex-wrap gap-3 mb-8">
             {person.birthday && (
               <div className="bg-zinc-900 border border-zinc-800 px-4 py-2 rounded-xl text-sm">
@@ -183,7 +182,6 @@ export default async function PersonPage({
         </div>
       </div>
 
-      {/* Oynadığı Filmler */}
       <section className="border-t border-neutral-800 pt-10">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-neutral-100">

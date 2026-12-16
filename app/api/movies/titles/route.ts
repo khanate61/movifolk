@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 
+const CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=86400",
+};
+
 export async function GET(request: NextRequest) {
   const idsParam = request.nextUrl.searchParams.get("ids");
   if (!idsParam) {
-    return NextResponse.json({ titles: {} });
+    return NextResponse.json({ titles: {} }, { headers: CACHE_HEADERS });
   }
 
   const ids = Array.from(
@@ -16,11 +20,15 @@ export async function GET(request: NextRequest) {
   ).slice(0, 50);
 
   if (ids.length === 0) {
-    return NextResponse.json({ titles: {} });
+    return NextResponse.json({ titles: {} }, { headers: CACHE_HEADERS });
   }
 
   const apiKey = process.env.TMDB_API_KEY;
   const baseUrl = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
+
+  if (!apiKey) {
+    return NextResponse.json({ titles: {} }, { headers: CACHE_HEADERS });
+  }
 
   const titles: Record<number, string> = {};
 
@@ -43,5 +51,5 @@ export async function GET(request: NextRequest) {
     })
   );
 
-  return NextResponse.json({ titles });
+  return NextResponse.json({ titles }, { headers: CACHE_HEADERS });
 }

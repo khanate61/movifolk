@@ -1,34 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+const CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+};
+
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q")?.trim() || "";
 
   if (q.length < 2) {
-    return NextResponse.json({ movies: [], people: [], users: [] });
+    return NextResponse.json(
+      { movies: [], people: [], users: [] },
+      { headers: CACHE_HEADERS }
+    );
   }
 
   const apiKey = process.env.TMDB_API_KEY;
   const baseUrl = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
 
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   const cleanUserQuery = q.replace(/[%_]/g, "");
 
   const [moviesRes, peopleRes, usersRes] = await Promise.all([
-    fetch(
-      `${baseUrl}/search/movie?api_key=${apiKey}&language=tr-TR&query=${encodeURIComponent(q)}&page=1`,
-      { cache: "no-store" }
-    ).catch(() => null),
-    fetch(
-      `${baseUrl}/search/person?api_key=${apiKey}&language=tr-TR&query=${encodeURIComponent(q)}&page=1`,
-      { cache: "no-store" }
-    ).catch(() => null),
-    cleanUserQuery
-      ? supabase
+    apiKey
+      ? fetch(
+          `${baseUrl}/search/movie?api_key=${apiKey}&language=tr-TR&query=${encodeURIComponent(q)}&page=1`,
+          { next: { revalidate: 300 } }
+        ).catch(() => null)
+      : Promise.resolve(null),
+    apiKey
+      ? fetch(
+          `${baseUrl}/search/person?api_key=${apiKey}&language=tr-TR&query=${encodeURIComponent(q)}&page=1`,
+          { next: { revalidate: 300 } }
+        ).catch(() => null)
+      : Promise.resolve(null),
+    cleanUserQuery && supabaseUrl && supabaseAnonKey
+      ? createClient(supabaseUrl, supabaseAnonKey)
           .from("profiles")
           .select("id, username")
           .not("username", "is", null)
@@ -53,5 +62,8 @@ export async function GET(request: NextRequest) {
 
   const users = usersRes?.data || [];
 
-  return NextResponse.json({ movies, people, users });
+  return NextResponse.json(
+    { movies, people, users },
+    { headers: CACHE_HEADERS }
+  );
 }
